@@ -25,6 +25,32 @@ feed inside Docker, the Docker backup and its verification, all 35 demo files, a
 | Laptops | Chrome or Edge (the only browsers tested) |
 | Internet | Needed once, to build the image (step 2). The server itself needs no internet to run. |
 
+## 0b. On a shared Windows server (your case)
+
+Your server is a Windows machine (2 × Xeon Platinum 8173M, 112 threads, 128 GB RAM, RTX 6000 Ada) shared with other projects.
+Cardiotic AI needs only a small, fixed slice of it, and **no GPU** (the AI runs on the CPU with ONNX Runtime; measured: 20 readers and
+continuous uploads on 4 cores, 0 errors). Give it a **Hyper-V virtual machine running Ubuntu Server 24.04 LTS** and do steps 1–11 inside it:
+
+| VM setting | Value | Why |
+|---|---|---|
+| vCPU | 4 | what the load test used; more is not needed for a demo |
+| Memory | 8 GB, **static** (dynamic memory off) | predictable; the other projects keep the rest |
+| Disk | 60 GB dynamically expanding VHDX, on the SSD RAID | about 150 KB per 12-lead ECG, 1.5 MB per 30-minute Holter |
+| Network | an **External** virtual switch on "Ethernet 2", fixed IP (DHCP reservation or static) | the VM gets its own address on the office network, so ports 80/443 never clash with the other projects or IIS |
+| Generation / boot | Generation 2, Secure Boot template "Microsoft UEFI Certificate Authority" | needed for Ubuntu on Hyper-V |
+| GPU | none | not used |
+| Checkpoints | take one after step 8 ("demo ready") | one-click return to a known state before the demo |
+
+Windows side (administrator PowerShell, once): `Enable-WindowsOptionalFeature -Online -FeatureName Microsoft-Hyper-V -All` (Windows 10/11 Pro)
+or `Install-WindowsFeature -Name Hyper-V -IncludeManagementTools -Restart` (Windows Server); then create the switch and VM in Hyper-V Manager
+and install Ubuntu Server from its ISO with OpenSSH enabled. **These Windows steps were not tested by the developers** (everything from step 1
+on was); ask your IT team, who know the other projects on this machine, to do them.
+
+If Hyper-V cannot be used: WSL2 with Ubuntu and Docker Engine inside it also works for a demo, but (a) other laptops reach it only after a
+Windows port-forward (`netsh interface portproxy`) and a firewall rule, (b) it shares ports 80/443 with anything else on the machine (use
+e.g. 8443 in the nginx config), and (c) limit its share in `%UserProfile%\.wslconfig` (`[wsl2]` `processors=4`, `memory=8GB`). Do not run the
+Python server directly on Windows: it has never been tested there.
+
 ## 1. Prepare the server (IT, ~1 hour)
 
 ```bash
