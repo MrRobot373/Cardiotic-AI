@@ -20,8 +20,8 @@ def make(out: Path = Path(__file__).parent / ".files") -> Path:
         (out / "printout.pdf").write_bytes(w.printout(ecg * 0.9, 500, "pdf"))
     except ImportError:
         pass
-    from cardiotic_ml.data import mitdb
     try:  # a 2.5-hour single-lead Holter from five real MIT-BIH records (when the research data is present)
+        from cardiotic_ml.data import mitdb  # research data loader (needs wfdb): optional, so it is imported inside the fallback
         sig = np.concatenate([mitdb.load_record(r).signal for r in (221, 203, 210, 219, 201)])
         fs = 360
     except Exception:  # without the research data: the fixture ECG's lead II repeated
