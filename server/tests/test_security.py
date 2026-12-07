@@ -398,3 +398,11 @@ def test_review_history_keeps_every_version_and_shows_what_changed(server, ecg):
     assert "note changed" in changes
     assert t.call("GET", f"/api/reviews/{rid}/history", expect=200)  # technicians may read the trail
     assert client(server, "kdesai").call("GET", "/api/reviews/E999999/history")[0] == 404
+
+
+def test_request_log_shows_the_browser_address_from_a_trusted_proxy(server, caplog):
+    import logging
+    c = Client(server.base)
+    with caplog.at_level(logging.INFO, logger="cardiotic_server"):
+        c.call("GET", "/api/health", headers={"X-Forwarded-For": "10.20.30.40"})  # the test client connects from 127.0.0.1, a trusted proxy
+    assert any(r.getMessage().startswith("10.20.30.40 ") and "/api/health" in r.getMessage() for r in caplog.records)

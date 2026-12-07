@@ -1,0 +1,36 @@
+file,type,mrn (fictional),name (fictional),dataset,record,licence,dataset cardiologists' labels
+UH-20400_Ramesh-Kulkarni_E0001.dcm,12-lead DICOM,UH-20400,Ramesh Kulkarni,PTB-XL 1.0.3,271,CC BY 4.0,ASMI; ISC_; LVH; PAC; SR
+UH-20400_Ramesh-Kulkarni_E0002.dcm,12-lead DICOM,UH-20400,Ramesh Kulkarni,PTB-XL 1.0.3,336,CC BY 4.0,AFLT; ISC_; LVH; NST_; PVC
+UH-20400_Ramesh-Kulkarni_E0003.dcm,12-lead DICOM,UH-20400,Ramesh Kulkarni,PTB-XL 1.0.3,347,CC BY 4.0,1AVB; AFLT; ISC_; LAO/LAE; LPR
+UH-20407_Sunita-Deshpande_E0004.dcm,12-lead DICOM,UH-20407,Sunita Deshpande,PTB-XL 1.0.3,581,CC BY 4.0,AFIB; ASMI; IVCD; NST_
+UH-20407_Sunita-Deshpande_E0005.dcm,12-lead DICOM,UH-20407,Sunita Deshpande,PTB-XL 1.0.3,598,CC BY 4.0,AFIB; CLBBB
+UH-20414_Meera-Iyer_E0006.dcm,12-lead DICOM,UH-20414,Meera Iyer,PTB-XL 1.0.3,8215,CC BY 4.0,AFIB
+UH-20414_Meera-Iyer_E0007.dcm,12-lead DICOM,UH-20414,Meera Iyer,PTB-XL 1.0.3,8219,CC BY 4.0,NORM; SBRAD
+UH-20421_Arvind-Menon_E0008.dcm,12-lead DICOM,UH-20421,Arvind Menon,PTB-XL 1.0.3,7598,CC BY 4.0,1AVB; IRBBB; LAO/LAE; LNGQT; SR
+UH-20421_Arvind-Menon_E0009.dcm,12-lead DICOM,UH-20421,Arvind Menon,PTB-XL 1.0.3,7700,CC BY 4.0,IMI; IRBBB; ISC_; LVH; SR
+UH-20421_Arvind-Menon_E0010.dcm,12-lead DICOM,UH-20421,Arvind Menon,PTB-XL 1.0.3,7813,CC BY 4.0,IMI; IRBBB; SR
+UH-20421_Arvind-Menon_E0011.dcm,12-lead DICOM,UH-20421,Arvind Menon,PTB-XL 1.0.3,7881,CC BY 4.0,IMI; NDT; SR
+UH-20421_Arvind-Menon_E0012.dcm,12-lead DICOM,UH-20421,Arvind Menon,PTB-XL 1.0.3,8032,CC BY 4.0,IMI; LNGQT; SR
+UH-20428_Vikram-Patil_E0013.dcm,12-lead DICOM,UH-20428,Vikram Patil,PTB-XL 1.0.3,3582,CC BY 4.0,ABQRS; ASMI; CRBBB; IMI; STACH
+UH-20428_Vikram-Patil_E0014.dcm,12-lead DICOM,UH-20428,Vikram Patil,PTB-XL 1.0.3,5219,CC BY 4.0,ABQRS; ASMI; CRBBB; IMI; SARRH
+UH-20435_Suresh-Reddy_E0015.dcm,12-lead DICOM,UH-20435,Suresh Reddy,PTB-XL 1.0.3,112,CC BY 4.0,NORM; SR
+UH-20435_Suresh-Reddy_E0016.dcm,12-lead DICOM,UH-20435,Suresh Reddy,PTB-XL 1.0.3,122,CC BY 4.0,NORM; SARRH
+UH-20442_Kavita-Joshi_E0017.dcm,12-lead DICOM,UH-20442,Kavita Joshi,PTB-XL 1.0.3,2587,CC BY 4.0,PACE
+UH-20442_Kavita-Joshi_E0018.dcm,12-lead DICOM,UH-20442,Kavita Joshi,PTB-XL 1.0.3,2592,CC BY 4.0,PACE
+UH-20449_Prakash-Nair_E0019.dcm,12-lead DICOM,UH-20449,Prakash Nair,PTB-XL 1.0.3,18761,CC BY 4.0,NORM; SR
+UH-20449_Prakash-Nair_E0020.dcm,12-lead DICOM,UH-20449,Prakash Nair,PTB-XL 1.0.3,18914,CC BY 4.0,IRBBB; STACH
+UH-20449_Prakash-Nair_E0021.dcm,12-lead DICOM,UH-20449,Prakash Nair,PTB-XL 1.0.3,18982,CC BY 4.0,NORM; SR
+UH-20449_Prakash-Nair_E0022.dcm,12-lead DICOM,UH-20449,Prakash Nair,PTB-XL 1.0.3,19330,CC BY 4.0,SR; WPW
+UH-20449_Prakash-Nair_E0023.dcm,12-lead DICOM,UH-20449,Prakash Nair,PTB-XL 1.0.3,19924,CC BY 4.0,NORM; SR
+UH-20449_Prakash-Nair_E0024.dcm,12-lead DICOM,UH-20449,Prakash Nair,PTB-XL 1.0.3,19981,CC BY 4.0,NORM; SR
+UH-20456_Anita-Sharma_E0025.dcm,12-lead DICOM,UH-20456,Anita Sharma,PTB-XL 1.0.3,3009,CC BY 4.0,AFIB; DIG; IMI; LOWT; NDT
+UH-20463_Lata-Bhosale_E0026.dcm,12-lead DICOM,UH-20463,Lata Bhosale,PTB-XL 1.0.3,180,CC BY 4.0,CLBBB; SR
+UH-20470_Neha-Gupta_E0027.dcm,12-lead DICOM,UH-20470,Neha Gupta,PTB-XL 1.0.3,3479,CC BY 4.0,1AVB; CLBBB; PVC; SR
+UH-20470_Neha-Gupta_E0028.dcm,12-lead DICOM,UH-20470,Neha Gupta,PTB-XL 1.0.3,3484,CC BY 4.0,CLBBB; ISCAL; SBRAD
+UH-20477_Farida-Shaikh_E0029.dcm,12-lead DICOM,UH-20477,Farida Shaikh,Chapman–Shaoxing,MUSE_20180112_122850_57000,CC0,AFLT
+UH-20484_Pooja-Mehta_E0030.dcm,12-lead DICOM,UH-20484,Pooja Mehta,Chapman–Shaoxing,MUSE_20180111_155633_99000,CC0,SVTAC
+UH-20491_Rekha-Nambiar_E0031.dcm,12-lead DICOM,UH-20491,Rekha Nambiar,Chapman–Shaoxing,MUSE_20180112_073319_29000,CC0,SBRAD
+UH-20498_Rajiv-Kapoor_E0032.dcm,12-lead DICOM,UH-20498,Rajiv Kapoor,Chapman–Shaoxing,MUSE_20180113_135023_96000,CC0,STACH
+UH-20505_Manoj-Pillai_H001-holter.edf,"Holter EDF, 30 min",UH-20505,Manoj Pillai,MIT-BIH Arrhythmia,221,ODC-By 1.0,
+UH-20512_Harish-Rao_H002-holter.edf,"Holter EDF, 30 min",UH-20512,Harish Rao,MIT-BIH Arrhythmia,233,ODC-By 1.0,
+UH-20519_Sanjay-Verma_H003-holter.edf,"Holter EDF, 30 min",UH-20519,Sanjay Verma,MIT-BIH Arrhythmia,100,ODC-By 1.0,

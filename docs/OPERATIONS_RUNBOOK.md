@@ -20,7 +20,7 @@ Logs go to the container's standard output (`docker compose logs cardiotic`). Th
 
 ## 2. Backup and restore
 
-1. **Nightly:** `deploy/backup.sh /backup/cardiotic` from cron. It writes a consistent copy while the server runs, verifies its audit chain, compresses it, keeps 30 days.
+1. **Nightly:** `deploy/backup_docker.sh /backup/cardiotic` from cron for a Docker install (run in the folder with `docker-compose.yml`), or `deploy/backup.sh /backup/cardiotic` without containers. It writes a consistent copy while the server runs, verifies its audit chain, compresses it, keeps 30 days.
 2. **Copy the backups off the server** and encrypt them (they hold patient data).
 3. **Keep the audit key separately.** The key (`CARDIOTIC_AUDIT_KEY`, or the file `cardiotic.db.audit.key` next to the database) is *not* in the backup on purpose: someone who steals only the database or a backup cannot then recompute the audit log. Store a copy where the hospital keeps its other secrets (password vault, sealed envelope with the CISO). **Without it the log cannot be verified, and the server refuses to start on a keyed database** (exit code 6, clear message).
 4. **Restore drill — every quarter:** `deploy/restore_drill.sh /backup/cardiotic/cardiotic-<date>.db.gz /path/to/audit.key`. It unpacks the backup into a temporary folder, checks database integrity, verifies the audit chain, prints record counts and starts a throw-away server. Keep the output with the hospital's records. Target to agree with the hospital: *recovery point* ≤ 24 h (nightly backup; shorten with more frequent runs), *recovery time* ≤ 2 h.

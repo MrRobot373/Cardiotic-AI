@@ -75,7 +75,9 @@ def make_app(db_path: str | Path, static_dir: str | Path | None = None, engine: 
 
         # ------------------------------------------------------------ plumbing
         def log_message(self, fmt, *args):  # request lines only: no bodies, no patient data
-            log.info("%s %s", self.address_string(), fmt % args)
+            # the browser's address as the trusted reverse proxy reports it (else the proxy's own, e.g. Docker's gateway)
+            fwd = self.headers.get("X-Forwarded-For") if getattr(self, "headers", None) else None
+            log.info("%s %s", security.client_ip(self.client_address[0], fwd), fmt % args)
 
         def _headers(self, code, ctype, length, extra=(), csp=CSP):
             self.send_response(code)

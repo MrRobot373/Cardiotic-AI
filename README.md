@@ -17,6 +17,7 @@ For hospitals and medical-equipment manufacturers. On-premise. Markets: India an
 | | |
 |---|---|
 | [docs/AI_ML_ROADMAP.md](docs/AI_ML_ROADMAP.md) | **The AI**: every model, what it learns from, how it is tested, build order |
+| [docs/DEPLOYMENT_PLAN.md](docs/DEPLOYMENT_PLAN.md) | **Deploying on your own server for a demo**: step by step, HTTPS, demo ECGs, backups, demo script, troubleshooting |
 | [deploy/INSTALL.md](deploy/INSTALL.md) | **Installing at a hospital**: requirements, install, site set-up, HIS, backup, security checklist |
 | [server/](server/) | **The server**: accounts, upload and analysis, review and sign-off, audit chain, HL7/FHIR delivery ([API and rules](server/README.md)) |
 | [frontend/](frontend/) | **The web app**: worklist, 12-lead review, Holter, reports, settings. One build runs against the server or, without one, on recorded sample data ([how to run](frontend/README.md)) |

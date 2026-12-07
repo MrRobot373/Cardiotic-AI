@@ -1,5 +1,7 @@
 # Installing Cardiotic AI at a hospital
 
+> For a **demonstration on your own server** (sample ECGs, HTTPS with a self-signed certificate, demo script), follow `docs/DEPLOYMENT_PLAN.md` instead.
+
 One server process (web app + API + AI engine + models) and one database file. Nothing is downloaded at run
 time and no patient data leaves the machine except the HL7 messages you configure to the HIS.
 
@@ -83,7 +85,7 @@ configuration is for other models or not signed off (exit code 4).
 
 | Task | How |
 |---|---|
-| Backup | `deploy/backup.sh /backup/cardiotic` nightly from cron; copies are patient data: encrypt, keep off-server. **Keep the audit key separately** (it is not in the backup; see docs/OPERATIONS_RUNBOOK.md) |
+| Backup | Docker install: `deploy/backup_docker.sh /backup/cardiotic` nightly from cron (run in the folder with `docker-compose.yml`); without containers: `deploy/backup.sh /backup/cardiotic`; copies are patient data: encrypt, keep off-server. **Keep the audit key separately** (it is not in the backup; see docs/OPERATIONS_RUNBOOK.md) |
 | Restore | Stop the server, replace the database file with a backup (`gunzip`), make the audit key available, start, run `cardiotic-server verify-audit`. Practise it every quarter: `deploy/restore_drill.sh` |
 | Upgrade | Install the new version, start: the database upgrades in place (take a backup first). Model files are verified at start |
 | Audit | Settings or `GET /api/audit`; `cardiotic-server verify-audit` finds any edited entry; `audit-anchor` + `verify-audit --anchor` also finds removed ones |
