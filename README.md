@@ -17,6 +17,7 @@ For hospitals and medical-equipment manufacturers. On-premise. Markets: India an
 | | |
 |---|---|
 | [docs/AI_ML_ROADMAP.md](docs/AI_ML_ROADMAP.md) | **The AI**: every model, what it learns from, how it is tested, build order |
+| [docs/AI_TRAINING_GUIDE.md](docs/AI_TRAINING_GUIDE.md) | **Every model's honest score, and how to improve each one by training on Kaggle** (step by step; GPU-ready code, data download script) |
 | [docs/DEPLOYMENT_PLAN.md](docs/DEPLOYMENT_PLAN.md) | **Deploying on your own server for a demo**: step by step, HTTPS, demo ECGs, backups, demo script, troubleshooting |
 | [deploy/INSTALL.md](deploy/INSTALL.md) | **Installing at a hospital**: requirements, install, site set-up, HIS, backup, security checklist |
 | [server/](server/) | **The server**: accounts, upload and analysis, review and sign-off, audit chain, HL7/FHIR delivery ([API and rules](server/README.md)) |
