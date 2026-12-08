@@ -99,7 +99,7 @@ export function rangeFlag(key: keyof Measurements, v: number | null | undefined,
 }
 
 export function axisLabel(deg: number | undefined): string {
-  if (deg === undefined) return "";
+  if (deg === undefined || deg === null) return "";
   if (deg < -90 || deg > 180) return "Extreme axis";
   if (deg < -30) return "Left axis deviation";
   if (deg > 90) return "Right axis deviation";
@@ -112,6 +112,8 @@ export const RHYTHM_NAMES: Record<string, string> = { N: "Sinus rhythm", A: "Atr
 export function primaryFindings(statements: Statement[]) {
   return statements.filter((s) => !isGroup(s.statement));
 }
+
+export const sexLabel = (s: string | undefined) => (s === "F" ? "Female" : s === "M" ? "Male" : "Sex not recorded");
 
 export function ageLabel(age: number | null, plus: boolean) {
   if (age === null) return "Age n/a";

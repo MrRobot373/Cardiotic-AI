@@ -26,7 +26,8 @@ export const RAIL_NAV: NavItem[] = [
   { to: "/settings", label: "Settings", icon: Settings },
 ];
 
-export const visibleFor = (items: NavItem[], role?: Role) => items.filter((i) => !i.roles || (role && i.roles.includes(role)));
+export const visibleFor = (items: NavItem[], role?: Role) =>
+  items.filter((i) => !i.roles || (role && i.roles.includes(role)));
 
 export const NAV: { group: string; items: NavItem[] }[] = [
   { group: "Workspace", items: PRIMARY_NAV },

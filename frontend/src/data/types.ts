@@ -1,6 +1,6 @@
 /** Shapes of the demo dataset (public/data, built by scripts/build_demo_data.py from real engine output). */
 
-export type Sex = "M" | "F";
+export type Sex = "M" | "F" | ""; // "" = not recorded
 
 export interface Patient {
   id: string;
@@ -40,6 +40,8 @@ export interface Measurements {
 }
 
 export interface EcgSummary {
+  /** "recording" (digital ECG), or "print-3x4" / "print-6x2" / "print-12x1" when read back from paper or PDF */
+  layout?: string;
   id: string;
   patient_id: string;
   recorded_at: string;
@@ -154,6 +156,9 @@ export interface Catalog {
   patients: Patient[];
   ecgs: EcgSummary[];
   holters: HolterSummary[];
+  /** server mode: a very large archive loads only open and recent recordings; older ones are found with search */
+  truncated?: boolean;
+  total_recordings?: number;
   statement_descriptions: Record<string, string>;
   disclaimer: string;
 }

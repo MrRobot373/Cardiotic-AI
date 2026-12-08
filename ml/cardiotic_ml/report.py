@@ -212,6 +212,192 @@ def _ecg12_section() -> list[str]:
         ch = reps[sel["chosen"]]
         out += ["", f"{sel['chosen']} subgroups (PTB-XL test, superclass macro-AUC): " + "; ".join(
             f"{g} {v['superclass_macro_auc']:.3f}" for g, v in ch["subgroups"].items()) + ".", ""]
+    return out + _sex_and_site_section()
+
+
+def _quality_12lead_section() -> list[str]:
+    sel, v06 = _load("quality_selection"), _load("quality_selection_v06")
+    if not sel:
+        return []
+    rows = dict(sel["validation"])
+    if v06:
+        rows["v0.6"] = v06["validation"]["v0.6"]
+    passed = {**{k: c["passed"] for k, c in sel["candidates"].items()}, **({"v0.6": False} if v06 else {})}
+    rule = sel["rule"]
+    out = ["### 2.1 On real 12-lead ECGs (PTB-XL) — candidates v0.4–v0.6", "",
+           "The 12-lead review uses the same model per lead. PTB-XL technicians noted baseline drift, static and burst noise "
+           "and electrode problems per lead (parsed in `data/ptbxl_noise.py`; weak labels). On validation-fold ECGs without "
+           "any note, v0.3 rated 19% of leads noisy (limb leads up to 46%; 76% of ECGs had at least one 'noisy' lead), driven "
+           "by small high-frequency hiss on low-amplitude limb leads. Candidates: v0.4 = v0.3 recipe on 40 Hz low-passed input; "
+           "v0.5 = v0.4 + clean PTB-XL 12-lead leads as training bases; v0.6 = v0.3's weights with a 40 Hz input filter, no "
+           "retraining (suggested by a diagnostic on validation ECGs, so it also needed a test-fold confirmation).", "",
+           f"Rule, fixed before training: clean-lead 'not good' ≤ {_pct(rule['ptbxl_clean_leads_not_good_max'])}; 12-lead synthetic "
+           f"unusable and not-good sensitivity no more than {_pct(rule['ptbxl_synthetic_unusable_se_drop_max'])} below v0.3; MIT-BIH "
+           f"validation macro-F1 no more than {rule['mitdb_val_macro_f1_drop_max']} below; CinC 'too noisy' recall no more than "
+           f"{_pct(rule['cinc_noisy_not_good_drop_max'])} below; clean CinC rated unusable no more than {_pct(rule['cinc_clean_unusable_rise_max'])} "
+           f"above; technician-note AUC no more than {rule['ptbxl_note_auc_drop_max']} below.", "",
+           "| Version (validation) | Clean leads not good | Clean ECGs with a not-good lead | 12-lead injected: unusable caught | 12-lead injected: noisy or unusable caught | Note AUC | MIT-BIH val macro-F1 | CinC 'too noisy' caught | Passed |",
+           "|---|---:|---:|---:|---:|---:|---:|---:|---|"]
+    for v, c in rows.items():
+        out.append(f"| {v} | {_pct(c['ptbxl_clean_leads_not_good'])} | {_pct(c['ptbxl_clean_ecgs_with_a_not_good_lead'])} | "
+                   f"{_pct(c['ptbxl_synthetic_unusable_se'])} | {_pct(c['ptbxl_synthetic_not_good_se'])} | {c['ptbxl_note_auc']:.3f} | "
+                   f"{c['mitdb_val_macro_f1']:.3f} | {_pct(c['cinc_noisy_not_good'])} | {'current' if v == sel['current'] else 'yes' if passed.get(v) else 'no'} |")
+    out += ["", f"**None adopted; {sel['current']} stays.** Retraining on filtered input (v0.4, v0.5) catches far more real and injected "
+            "noise, but still flags about 15% of un-annotated limb leads. Filtering v0.3's input (v0.6) removes the false flags but "
+            "misses half of unusable leads. The limit is the label: 'noisy' is defined by injected noise power, not by whether a "
+            "cardiologist can read the lead. A 12-lead quality model needs clinician-labelled leads (open issue 17).", ""]
+    return out
+
+
+def _sex_and_site_section() -> list[str]:
+    out = []
+    g = _load("ecg12_sex_gap_v0.3")
+    if g:
+        sc = g["superclass"]
+        out += ["### 7.6 Women vs men — where the gap comes from", "",
+                f"Validation fold only ({g['n']['women']:,} women, mean age {g['mean_age']['women']:.0f}; {g['n']['men']:,} men, "
+                f"{g['mean_age']['men']:.0f}). Superclass AUC:", "",
+                "| Superclass | Women | Men | Women, age 40–80 | Men, age 40–80 | Training prevalence women / men |", "|---|---:|---:|---:|---:|---:|"]
+        for k, v in sc.items():
+            pr = g["train_prevalence"][k]
+            out.append(f"| {k} | {v['women']:.3f} | {v['men']:.3f} | {v['women_40_80']:.3f} | {v['men_40_80']:.3f} | {_pct(pr['women'])} / {_pct(pr['men'])} |")
+        worst = ", ".join(f"{d['statement']} {d['auc_women']:.3f} vs {d['auc_men']:.3f}" for d in g["statements"][:3])
+        out += ["", f"**The gap is myocardial infarction**; the other superclasses are within about 0.01 either way. Largest statement "
+                f"gaps (women vs men): {worst}. Women are MI-positive less often in training, so the model sees fewer female MI ECGs.", ""]
+        sel = _load("ecg12_selection_sex")
+        if sel:
+            c, ref = sel["validation"][sel["candidate"]], sel["validation"][sel["current"]]
+            out += [f"Candidate {sel['candidate']}: {sel['current']} recipe with women's MI-positive training ECGs weighted "
+                    f"{_load('ecg12_statements_' + sel['candidate'])['model_card']['recipe'].get('women_mi_weight')}x on the MI outputs. "
+                    f"Rule (validation, fixed before training): {sel['rule']}.", "",
+                    "| Validation | " + sel["current"] + " | " + sel["candidate"] + " |", "|---|---:|---:|"]
+            for k in ("ptbxl_val_all", "ningbo_val_mapped", "mi_auc_women", "mi_auc_men", "superclass_women", "superclass_men"):
+                out.append(f"| {k} | {ref[k]:.3f} | {c[k]:.3f} |")
+            out += ["", f"**Chosen: {sel['chosen']}.** Checks: " + ", ".join(f"{k} {'pass' if ok else 'fail'}" for k, ok in sel["checks"].items()) + ".", ""]
+    st = _load("ecg12_site_thresholds_v0.3")
+    if st:
+        out += ["### 7.7 Per-site operating points — simulated installation", "",
+                f"Thresholds were set on a random half of Chapman–Shaoxing ({st['n_calibration']:,} ECGs, policy `{st['policy']}`, "
+                f"statements with fewer than {st['min_positives']} site positives keep the model's threshold) and scored on the other "
+                f"half ({st['n_evaluation']:,}). `ecg12/site.py` is the installation tool; a site configuration changes thresholds only, "
+                "never the model.", "",
+                "| Statement | ECGs (eval half) | PTB-XL threshold: Se / PPV | Site threshold: Se / PPV |", "|---|---:|---:|---:|"]
+        for k, v in sorted(st["statements"].items(), key=lambda kv: -kv[1]["support_eval"]):
+            a, b = v["model_threshold"], v["site_threshold"]
+            out.append(f"| {k} | {v['support_eval']:,} | {_pct(a['sensitivity'])} / {_pct(a['ppv'])} | {_pct(b['sensitivity'])} / {_pct(b['ppv'])} |")
+        fc = st["flutter_called_as"]
+        out += ["", f"Site thresholds help where the hospital's convention differs (AF PPV, SVT and flutter sensitivity) and change "
+                "little where it does not. They do not make a weak statement strong: atrial flutter reaches "
+                f"{_pct(st['statements']['AFLT']['site_threshold']['sensitivity'])} sensitivity only at "
+                f"{_pct(st['statements']['AFLT']['site_threshold']['ppv'])} PPV, and {_pct(fc['AFIB'])} of flutter ECGs are also called "
+                "atrial fibrillation. Long QT stays weak. Chapman's condition labels are not exhaustive, so PPV is a lower bound.", ""]
+    return out
+
+
+def _product_sections() -> list[str]:
+    """Results behind the product features that read paper, long recordings and flutter."""
+    out = []
+    dg = _load("digitiser_eval")
+    if dg:
+        out += ["## 9. ECG image digitiser", "",
+                f"Real PTB-XL test-fold ECGs ({dg['ecgs']}) were rendered as the product's PDF report, read back by the digitiser and compared with the "
+                "original samples (lead by lead, in the 10 s a printout shows). A scan is the page rendered at 200 dpi; the 'photo' is that scan rotated 2°, "
+                "blurred and JPEG-compressed at quality 70.", "",
+                "| Input | Leads compared | Median correlation | 10th percentile | Median error (µV) |", "|---|---:|---:|---:|---:|"]
+        for k, v in dg["kinds"].items():
+            out.append(f"| {k} | {v['leads']} | {v['median_correlation']:.3f} | {v['p10_correlation']:.3f} | {v['median_rmse_uV']:.0f} |")
+        out += ["", f"Files that failed to read: {sum(dg['failed_files'].values()) if dg['failed_files'] else 0}. The digitiser is also tested against printouts drawn by another renderer "
+                "(matplotlib). Limits: real phone photos add perspective, shadows and curved paper that are not simulated here; each cart's own printout style "
+                "needs a check with real printouts.", ""]
+    pl = _load("ecg12_printout_limits")
+    if pl:
+        sm, ms = pl["statements_full_model"], pl["measurements_vs_ge12sl"]
+        out += ["### 9.1 What a printed 3 × 4 ECG still contains", "",
+                f"A 3 × 4 printout shows each lead for 2.5 s (lead II for 10 s). PTB-XL validation fold ({pl['n_ecgs']} ECGs) masked that way:", "",
+                f"- Statements from the full-ECG model with no retraining: macro-AUC {sm['full ECG']['all']:.3f} → {sm['printout layout (no retraining)']['all']:.3f}; "
+                f"superclass {sm['full ECG']['superclass']:.3f} → {sm['printout layout (no retraining)']['superclass']:.3f}; atrial fibrillation AUC {sm['afib_auc'][0]:.3f} → {sm['afib_auc'][1]:.3f}.", "",
+                "| Measurement vs GE 12SL | From | Mean ± SD of difference | Within tolerance |", "|---|---|---:|---:|"]
+        names = {"heart_rate_bpm": "Heart rate (±5 bpm)", "pr_ms": "PR (±10 ms)", "qrs_ms": "QRS (±10 ms)", "qt_ms": "QT (±20 ms)"}
+        for k, nm in names.items():
+            for mode in ("full 12 leads", "lead II strip only", "2.5 s columns"):
+                if mode == "2.5 s columns" and k in ("heart_rate_bpm", "pr_ms"):
+                    continue  # rate and PR come from the rhythm strip, the same numbers as 'lead II strip only'
+                v = ms.get(mode, {}).get(k)
+                if v:
+                    out.append(f"| {nm} | {mode} | {v['mean_diff']:+.1f} ± {v['sd_diff']:.1f} | {_pct(v['within_tolerance'])} |")
+        out += ["", "**Decision:** from a 3 × 4 printout the engine reports heart rate and PR (from the 10 s rhythm strip) but not QRS, QT or QTc: "
+                "their error from one lead or 2.5 s columns is several times larger than from the full ECG. A 12 × 1 printout carries all leads for 10 s and is analysed in full.", ""]
+    sp = _load("ecg12_selection_print")
+    if sp:
+        v = sp["results"]["val"]
+        out += ["### 9.2 Printout statement model", "",
+                f"Rule, fixed before training: adopt `print-v0.1` for digitised printouts only if its validation macro-AUC (all statements, printout layout) beats v0.3 on the same masked data by at least "
+                f"{sp['rule']['min_gain_all']} and its superclass macro-AUC is at least {sp['rule']['min_superclass']}.", "",
+                "| Validation, printout layout | All statements | Superclass |", "|---|---:|---:|"]
+        for k, d in v.items():
+            out.append(f"| {k} | {d['all']:.3f} | {d['superclass']:.3f} |")
+        out += ["", f"Gain on all statements: {sp['gain_val_all']:+.3f}. **{'Adopted: print-v0.1' if sp['chosen'] else 'Not adopted: printouts get rate and rhythm only'}.**", ""]
+    e2e = _load("printout_end_to_end")
+    if e2e:
+        m = e2e["macro_auc"]
+        out += ["### 9.3 End to end on unseen ECGs", "",
+                f"PTB-XL test fold ({e2e['ecgs']} ECGs, scored once; {e2e['failed']} could not be digitised): the product's PDF report, read back by the digitiser, analysed by the printout model.", "",
+                "| Input | Macro-AUC, all statements | Macro-AUC, superclass |", "|---|---:|---:|"]
+        for k, d in m.items():
+            out.append(f"| {k} | {d['all']:.3f} | {d['superclass']:.3f} |")
+        hr = e2e["heart_rate_difference_vs_original_bpm"]
+        out += ["", "Heart rate against the same analysis of the original ECG: " + "; ".join(f"{k}: {v['mean']:+.1f} ± {v['sd']:.1f} bpm, {100 * v['within_5bpm']:.0f}% within 5 bpm" for k, v in hr.items()) + ".",
+                "Reading from paper costs about 0.01 of AUC against the original; a printed ECG is not a replacement for the digital recording, and the engine says it was digitised.", ""]
+    hc = _load("holter_chunking")
+    if hc:
+        out += ["## 10. 24-hour Holter: analysis in 30-minute sections", "",
+                "Recordings longer than 32 minutes are analysed in 30-minute sections with a minute of overlap either side, then merged and summarised once "
+                "(the beat model was trained on 30-minute records). One-pass against sectioned analysis on 2 h of real MIT-BIH data:", "",
+                "| Data | Beats (one pass / sections) | Same beat position | Same beat class | Same rhythm window | Heart rate |", "|---|---:|---:|---:|---:|---|"]
+        for c in hc["two_hour_comparisons"]:
+            out.append(f"| {c['data']} | {c['beats'][0]:,} / {c['beats'][1]:,} | {f"{100 * c['beats_same_position']:.2f}%"} | {100 * c['beats_same_class']:.1f}% | {100 * c['rhythm_windows_same']:.1f}% | {c['heart_rate'][0]:.1f} / {c['heart_rate'][1]:.1f} |")
+        r24 = hc["recording_24h"]
+        out += ["", f"A 24 h recording ({r24['beats']:,} beats) takes {r24['seconds']:.0f} s and about {r24['peak_memory_mb']:.0f} MB (one pass: about 2,800 MB). "
+                "Where classes differ (joined records of different patients), the beat model's record-level amplitude scale is computed per section instead of over the joined recording; "
+                "for a single patient the two agree.", ""]
+    fl = _load("ecg12_flutter_detector")
+    if fl:
+        t = fl["test"]
+        out += ["## 11. Atrial flutter: can signal processing help?", "",
+                "Flutter is the weakest statement (Chapman sensitivity 9% at the PTB-XL threshold). Atrial-activity features (QRST cancellation, then spectral peak and "
+                "organisation at 3–10 Hz in II, aVF and V1; `ecg12/flutter.py`) were added to the model's own flutter and AF probabilities in a logistic regression. "
+                f"Rule, fixed before any result: adopt if 5-fold cross-validated F1 on the development half of Chapman–Shaoxing ({fl['n_dev']:,} ECGs, {fl['flutter_dev']} with flutter) "
+                f"beats the best F1 of the model's flutter probability alone by at least {fl['rule']['min_f1_gain']}.", "",
+                f"Development half: detector F1 {fl['dev']['detector_cv_f1']:.3f} vs model alone {fl['dev']['model_best_f1']:.3f} (gain {fl['dev']['detector_cv_f1'] - fl['dev']['model_best_f1']:+.3f}). "
+                f"**{'Adopted.' if fl['adopted'] else 'Not adopted.'}**", "",
+                f"Held-out half ({fl['n_test']:,} ECGs, {fl['flutter_test']} with flutter), scored once:", "",
+                "| | AUC | Sensitivity | PPV | F1 |", "|---|---:|---:|---:|---:|"]
+        for k, nm in (("detector", "Detector"), ("model_alone", "Model alone, best threshold"), ("model_ptbxl_threshold", "Model, PTB-XL threshold")):
+            d = t[k]
+            out.append(f"| {nm} | {d['auc']:.3f} | {_pct(d['sensitivity'])} | {_pct(d['ppv'])} | {d['f1']:.3f} |" if "auc" in d else f"| {nm} | — | {_pct(d['sensitivity'])} | {_pct(d['ppv'])} | {d['f1']:.3f} |")
+        out += ["", "The features help a little (AUC 0.90 → 0.93) but not enough to claim flutter detection: at about 54% sensitivity the PPV is about 30%. Flutter stays out of the product's claims; "
+                "the per-site thresholds (§7.7) remain the way to trade sensitivity against false alarms.", ""]
+    af = _load("rhythm_af_operating_points_v0.1")
+    if af:
+        m = af["modes"]
+        out += ["## 12. Atrial fibrillation operating points (long recordings)", "",
+                "Four retraining attempts at the AF over-call were rejected (§4). Instead of retraining, the shipped rhythm model's own probabilities are turned into an AF call "
+                "in different ways, and the site chooses. Windows are 30 s, from AFDB and MIT-BIH, pooled; the thresholds were chosen on the validation patients only and the test "
+                "patients are scored once. The rule, fixed before the test split was computed:", "", "> " + af["rule"].replace("\n", "\n> "), "",
+                f"Validation windows: {af['val_windows']:,}; test windows: {af['test_windows']:,}.", "",
+                "| Mode | Threshold on p(AF) | Offered | Val sensitivity | Val PPV | Test sensitivity | Test PPV | Test false-AF windows | Test missed AF windows |", "|---|---:|---|---:|---:|---:|---:|---:|---:|"]
+        for name, label in (("balanced (argmax)", "Balanced (default: AF when most probable)"), ("screening", "Screening"), ("review", "Review (fewer false alarms), corrected rule"), ("review_as_declared", "Review, rule exactly as first declared")):
+            d = m[name]
+            v, t = d.get("val"), d["test"]
+            out.append(f"| {label} | {'—' if d['threshold'] is None else f'{d['threshold']:.3f}'} | {'yes' if d['offered'] else 'no'} | "
+                       f"{_pct(v['sensitivity']) if v else '—'} | {_pct(v['ppv']) if v else '—'} | {_pct(t['sensitivity'])} | {_pct(t['ppv'])} | {t['false_af_windows']} | {t['missed_af_windows']} |")
+        out += ["", "**Shipped:** *balanced* (unchanged default) and *screening* (a site setting: Settings → Site). Screening finds more AF windows and pays with more false alarms; both sides are shown "
+                "next to the setting. **Not shipped:** the fewer-false-alarms mode failed its offering test on validation.",
+                "", "**A mistake in the rule, recorded openly.** The rule first said the review mode takes the *lowest* threshold meeting the constraints, which selects the end with the *most* false alarms and "
+                "contradicts the mode's purpose. The first run followed the text literally (last row: not offered; its test numbers were printed before the mistake was noticed). The direction was then corrected to the "
+                "highest threshold (row 3) with everything else unchanged, and the threshold is still chosen on validation data only. The corrected mode was also not offered. "
+                "Limits: public Holter data only; AFDB and MIT-BIH are 1980s–1990s recordings on two channels; the figures are window-level and pooled over patients, so a few records dominate the false alarms "
+                "(§4); a 12-lead ECG's rhythm statements are unaffected.", ""]
     return out
 
 
@@ -265,6 +451,7 @@ def write_results() -> str:
             out.append("")
         out += ["Synthetic labels are proxies derived from the injected noise level (see `quality/dataset.py`). "
                 "The CinC 'too noisy' label is for the whole recording, so not every window in such a recording is bad.", ""]
+        out += _quality_12lead_section()
 
     versions = [(v, _load(f"beat_classification_{v}")) for v in ("v0.1", "v0.2")]
     versions = [(v, r) for v, r in versions if r]
@@ -433,8 +620,9 @@ def write_results() -> str:
             "cut false AF substantially but lost real AF in some patient. With the MIT-BIH AF Database (8 validation AF patients) "
             "the pre-declared rule now catches this on validation. On fresh AFDB test patients, v0.1 itself finds 97.4% of AF "
             "windows with 95.5% positive predictivity, so the false-alarm problem is concentrated in non-AF patients with frequent "
-            "ectopy (MIT-BIH DS2: PPV ~60%). Next options: (a) an explicit AF-probability operating point chosen on validation per "
-            "use case (screening vs. review) — a transparent sensitivity/false-alarm trade-off; (b) more AF data (Long-Term AF "
+            "ectopy (MIT-BIH DS2: PPV ~60%). Done since: an AF-probability operating point per "
+            "use case, chosen on validation (section 12): a screening mode ships as a site option; a fewer-false-alarms mode failed its offering test. "
+            "Next options: (b) more AF data (Long-Term AF "
             "Database, 84 patients); (c) beat labels inside AF for a beat classifier that is reliable during AF.",
             "8b. **The beat classifier labels some AF beats as ventricular**, on handheld lead I especially (a quarter of CinC AF "
             "windows had ≥10% 'PVCs'). Anything built on its PVC labels must be restricted to leads where it is validated.",
@@ -451,22 +639,26 @@ def write_results() -> str:
             "with training records. The cross-dataset MIT-BIH result is the stronger generalisation evidence.",
             "14. **Rare 12-lead statements are still weak.** Atrial flutter: Chapman sensitivity 9% (no trustworthy flutter "
             "training labels: Ningbo's are mislabelled fibrillation). Long QT: AUC 0.93 on Chapman but sensitivity 22% at the "
-            "PTB-XL threshold. WPW has 8 PTB-XL test ECGs. Next: flutter data with verified labels (e.g. CODE-15%, MIMIC-IV-ECG; "
-            "licences in PRODUCT_PLAN §7) and per-site operating points (section 7.4).",
+            "PTB-XL threshold. WPW has 8 PTB-XL test ECGs. Per-site thresholds raise flutter sensitivity to about 67% but at about 22% "
+            "PPV (section 7.7), and atrial-activity features (section 11) did not clear the pre-declared bar, so flutter must not be claimed. Next: flutter data with verified labels (e.g. CODE-15%, "
+            "MIMIC-IV-ECG; licences in PRODUCT_PLAN §7).",
             "15. **Sex gap in the 12-lead model.** Superclass macro-AUC on PTB-XL test: v0.1 0.914 women vs 0.935 men; v0.3 0.917 "
             "vs 0.939 — more data did not close it. "
-            "Needs investigation (sex-specific criteria such as LVH voltage, class balance) before any claim; subgroup results "
-            "must be part of every future model card.",
+            "Section 7.6: the gap is myocardial infarction (validation, age 40–80: about 0.905 women vs 0.941 men); other "
+            "superclasses are even. Subgroup results must be part of every future model card.",
             "16. **12-lead measurements are checked against other algorithms, not a referee.** IEC 60601-2-25 requires the CSE "
             "database (licensed). PR is not measured beyond 300 ms (very long first-degree AV block) and paced ECGs are not "
             "handled specially.",
             "17. **The signal-quality model was trained on Holter lead II, not 12-lead ECGs.** On clean PTB-XL validation ECGs "
-            "it rates 0.35% of leads unusable (about 1 ECG in 25 gets an 'unusable lead' note) and 20% noisy. Next: train it on "
-            "12-lead data, e.g. using PTB-XL's own noise and electrode annotations.",
+            "it rates 0.35% of leads unusable and 19% noisy (76% of ECGs show a 'noisy' lead). Three 12-lead candidates were "
+            "rejected by a pre-declared rule (section 2.1). Next: clinician-labelled 12-lead leads (readable / noisy / unusable); "
+            "until then the review screen should show 'noisy' as a soft hint, not a warning.",
             "18. **Two countries, no Indian or US data yet.** PTB-XL (Schiller devices, Germany, 1989–1996) and Chapman/Ningbo "
             "(China, 2013–2018). Performance on today's ECG carts in Indian and US hospitals is unknown until tested on partner data.",
             "19. **Thresholds are per site.** The same model needs different yes/no thresholds where hospitals label differently "
-            "(section 7.3–7.4). The product must let each site set and verify its operating points on local data at installation.", ""]
+            "(section 7.3–7.4). Tool and simulated installation: section 7.7. The engine loads a signed-off site configuration "
+            "(`cardiotic-engine site-config` drafts it; the cardiology lead approves it).", ""]
+    out += _product_sections()
     path = REPORTS_DIR / "RESULTS.md"
     path.write_text("\n".join(out))
     return str(path)

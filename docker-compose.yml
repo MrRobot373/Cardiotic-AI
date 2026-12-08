@@ -1,0 +1,28 @@
+# docker compose up -d      (first time: see deploy/INSTALL.md for creating the first administrator)
+services:
+  cardiotic:
+    image: cardiotic:0.1.0
+    build: .
+    restart: unless-stopped
+    ports:
+      - "127.0.0.1:${CARDIOTIC_PORT:-8720}:8720"   # only the reverse proxy (TLS) talks to it; see deploy/nginx.conf.example
+      # - "11112:11112"              # DICOM receiver for ECG carts (Settings → Integrations → ECG machines)
+      # - "2576:2576"                # HL7 from the HIS: patients (ADT) and ECG orders (Settings → Integrations)
+    volumes:
+      - cardiotic-data:/data         # the database: patients, ECGs, reviews, audit log
+      # - /srv/ecg-inbox:/inbox      # export folder(s) the machines write to; add each as /inbox/... under ECG machines
+      # - ./site_config.json:/etc/cardiotic/site_config.json:ro   # signed-off per-site operating points
+    environment:
+      CARDIOTIC_COOKIE_SECURE: "1"   # the reverse proxy serves HTTPS
+      # Behind Docker the app sees every browser as Docker's gateway (172.x): trust the reverse proxy's X-Forwarded-For from
+      # Docker's private range, so sign-in limits and the audit log see each person's own address. Safe because the port
+      # above listens on 127.0.0.1 only (nothing but this server's nginx can reach it).
+      CARDIOTIC_TRUSTED_PROXIES: "127.0.0.1/32,::1/128,172.16.0.0/12"
+      # CARDIOTIC_SITE_CONFIG: /etc/cardiotic/site_config.json
+      # CARDIOTIC_IDLE_MINUTES: "15"
+    read_only: true
+    tmpfs: [/tmp]
+    cap_drop: [ALL]
+    security_opt: ["no-new-privileges:true"]
+volumes:
+  cardiotic-data:

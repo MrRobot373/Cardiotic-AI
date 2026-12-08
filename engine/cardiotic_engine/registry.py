@@ -11,6 +11,7 @@ import numpy as np
 
 MODELS_DIR = Path(os.environ.get("CARDIOTIC_ENGINE_MODELS", Path(__file__).resolve().parent / "models"))
 ROLES = ("quality", "beats", "rhythm", "ecg12")
+OPTIONAL_ROLES = ("ecg12_print",)  # verified exactly like the others whenever the manifest lists them
 
 
 class IntegrityError(RuntimeError):
@@ -24,6 +25,7 @@ class OnnxRunner:
     def __init__(self, path: Path, threads: int | None = None):
         import onnxruntime as ort
 
+        ort.disable_telemetry_events()  # on-premise: the runtime sends nothing anywhere
         opts = ort.SessionOptions()
         opts.intra_op_num_threads = threads or int(os.environ.get("CARDIOTIC_ENGINE_THREADS", "1"))
         opts.inter_op_num_threads = 1
@@ -60,11 +62,11 @@ def verify(directory: Path = MODELS_DIR) -> dict:
 
     manifest = load_manifest(directory)
     expected = {"quality": analyze.QUALITY_MODEL, "beats": pipeline.BEAT_MODEL, "rhythm": pipeline.RHYTHM_MODEL,
-                "ecg12": analyze.ECG12_MODEL}
+                "ecg12": analyze.ECG12_MODEL, "ecg12_print": getattr(analyze, "PRINT_MODEL", None)}
     if pipeline.QUALITY_MODEL != analyze.QUALITY_MODEL:
         raise IntegrityError("single-lead and 12-lead pipelines expect different quality models")
     report = {}
-    for role in ROLES:
+    for role in (*ROLES, *(r for r in OPTIONAL_ROLES if r in manifest["models"])):
         m = manifest["models"][role]
         path = directory / m["file"]
         if not path.exists():

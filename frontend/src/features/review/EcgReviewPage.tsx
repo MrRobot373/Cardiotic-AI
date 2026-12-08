@@ -1,3 +1,5 @@
+import { ReviewHistory } from "./ReviewHistory";
+import { SignDialog } from "./SignDialog";
 import {
   ArrowLeftRight, BrainCircuit, Check, ChevronLeft, ChevronRight, Cpu, Eye, FileText, HeartPulse, Info, Pencil, Plus, Printer,
   Ruler, Send, ShieldCheck, TriangleAlert, Undo2, X,
@@ -75,7 +77,7 @@ function Analysis({ item, detail, review }: { item: WorkItem; detail: EcgDetail;
   }
   return (
     <Card>
-      <CardHeader title="ECG analysis" description={`Median of ${r.measurements.beats_in_median ?? "?"} beats · ${r.measurements.beats_detected ?? "?"} detected`} icon={<Ruler />}
+      <CardHeader title="ECG analysis" description={r.measurements.beats_in_median != null ? `Median of ${r.measurements.beats_in_median} beats · ${r.measurements.beats_detected ?? "?"} detected` : "Rate and rhythm strip only"} icon={<Ruler />}
         actions={<Badge tone="outline">Draft · verify before acting</Badge>} />
       <div className="card-pad grid grid-cols-2 gap-2">
         <MeasureTile label="Heart rate" value={fmt(m.heart_rate_bpm)} unit="bpm" sub={r.measurements.rr_irregular ? "Irregular RR" : "Regular"} flag={rangeFlag("heart_rate_bpm", m.heart_rate_bpm)} edited={m.edited.has("heart_rate_bpm")} />
@@ -83,7 +85,7 @@ function Analysis({ item, detail, review }: { item: WorkItem; detail: EcgDetail;
         <MeasureTile label="QRS duration" value={fmt(m.qrs_ms)} unit="ms" flag={rangeFlag("qrs_ms", m.qrs_ms)} edited={m.edited.has("qrs_ms")} />
         <MeasureTile label="QT / QTc (Bazett)" value={`${fmt(m.qt_ms)} / ${fmt(m.qtc_bazett_ms)}`} unit="ms" sub={!qtcInterpretable(m, r.statements) ? "Wide QRS / paced: QTc not interpretable" : r.measurements.qtc_fridericia_ms ? `Fridericia ${fmt(r.measurements.qtc_fridericia_ms)}` : undefined}
           flag={qtcInterpretable(m, r.statements) ? rangeFlag("qtc_bazett_ms", m.qtc_bazett_ms, sex) : null} edited={m.edited.has("qt_ms")} />
-        <MeasureTile label="Frontal QRS axis" value={`${m.qrs_axis_deg! > 0 ? "+" : ""}${fmt(m.qrs_axis_deg)}°`} sub={axisLabel(m.qrs_axis_deg)} flag={rangeFlag("qrs_axis_deg", m.qrs_axis_deg)} />
+        <MeasureTile label="Frontal QRS axis" value={m.qrs_axis_deg == null ? "Not measured" : `${m.qrs_axis_deg > 0 ? "+" : ""}${fmt(m.qrs_axis_deg)}°`} sub={axisLabel(m.qrs_axis_deg ?? undefined)} flag={m.qrs_axis_deg == null ? null : rangeFlag("qrs_axis_deg", m.qrs_axis_deg)} />
         <MeasureTile label="Signal quality" value={`${good} / 12`} unit="leads good" sub={bad.length ? bad.map(([l, v]) => `${l === "AVR" ? "aVR" : l === "AVL" ? "aVL" : l === "AVF" ? "aVF" : l} ${v}`).join(", ") : "All leads good"} flag={bad.some(([, v]) => v === "unusable") ? "low" : null} />
       </div>
       {(r.notes.length > 0 || detail.analysis.input_notes.length > 0) && (
@@ -148,7 +150,10 @@ function Findings({ item, detail, review, onShow, showing }: { item: WorkItem; d
   return (
     <Card>
       <CardHeader title="AI findings" description={signed ? "Signed — read only" : "Accept or reject each one before signing"} icon={<BrainCircuit />}
-        actions={<Tooltip content={`${detail.analysis.engine.models.ecg12.model} · ${detail.analysis.engine.models.ecg12.sha256.slice(0, 12)}`}><span><Badge tone="primary"><Cpu /> {detail.analysis.engine.models.ecg12.model.replace("ecg12_net_", "ecg12 ")}</Badge></span></Tooltip>} />
+        actions={(() => {
+          const mm = (item.ecg.layout?.startsWith("print") && detail.analysis.engine.models.ecg12_print) || detail.analysis.engine.models.ecg12;
+          return <Tooltip content={`${mm.model} · ${mm.sha256.slice(0, 12)}`}><span><Badge tone="primary"><Cpu /> {mm.model.replace("ecg12_net_", "ecg12 ")}</Badge></span></Tooltip>;
+        })()} />
       <div className="card-pad space-y-2">
         {groups.length > 0 && (
           <div className="flex flex-wrap gap-1 pb-1">
@@ -255,9 +260,10 @@ function Compare({ item }: { item: WorkItem }) {
 }
 
 function SignPanel({ item, detail, review }: { item: WorkItem; detail: EcgDetail; review: Review }) {
-  const { user, updateReview } = useDemo();
+  const { user, updateReview, signReport, serverMode, site } = useDemo();
   const navigate = useNavigate();
   const [note, setNote] = useState(review.note);
+  const [confirming, setConfirming] = useState(false);
   const findings = detail.analysis.result.statements.filter((s) => !isGroup(s.statement));
   const pending = findings.filter((s) => !review.decisions[s.statement]).length;
   if (review.status === "signed") {
@@ -265,7 +271,7 @@ function SignPanel({ item, detail, review }: { item: WorkItem; detail: EcgDetail
       <Card className="border-success/30">
         <div className="card-pad space-y-3">
           <div className="flex items-center gap-2 text-sm font-semibold text-success-foreground"><ShieldCheck className="size-4" /> Signed by {review.signedBy}</div>
-          <div className="text-xs text-muted-foreground">{fmtDateTime(review.signedAt)} · report sent to HIS (HL7 ORU^R01) · ordering doctor {item.ecg.ordered_by} notified</div>
+          <div className="text-xs text-muted-foreground">{fmtDateTime(review.signedAt)} · {serverMode ? (site.autoSendHis ? "queued for the HIS (HL7 ORU^R01)" : "automatic sending to the HIS is off") : `report sent to HIS (HL7 ORU^R01) · ordering doctor ${item.ecg.ordered_by} notified`}</div>
           {review.note && <p className="rounded-lg bg-subtle p-2.5 text-[0.82rem]">{review.note}</p>}
           <div className="flex gap-2">
             <Button size="sm" variant="strong" asChild><Link to={`/ecg/${item.ecg.id}/report`}><FileText /> View report</Link></Button>
@@ -275,24 +281,29 @@ function SignPanel({ item, detail, review }: { item: WorkItem; detail: EcgDetail
       </Card>
     );
   }
-  const sign = () => {
-    updateReview(item.ecg.id, { status: "signed", note, signedBy: user!.name, signedAt: new Date().toISOString() }, "Signed ECG report");
-    toast.success("Report signed and sent", { description: "HL7 ORU^R01 to the HIS · PDF stored · ordering doctor notified" });
+  const sign = async (confirm: { password?: string; code?: string } = {}) => {
+    const msg = await signReport(item.ecg.id, note, confirm);
+    if (msg) return msg;
+    {
+      toast.success(serverMode ? "Report signed" : "Report signed and sent", { description: serverMode ? (site.autoSendHis ? "Queued for the HIS (HL7 ORU^R01)" : "Automatic sending to the HIS is off") : "HL7 ORU^R01 to the HIS · PDF stored · ordering doctor notified" });
+    }
+    return null;
   };
   return (
     <Card>
+      <SignDialog open={confirming} onOpenChange={setConfirming} onConfirm={sign} />
       <div className="card-pad space-y-3">
         <Textarea value={note} onChange={(e) => setNote(e.target.value)} onBlur={() => note !== review.note && updateReview(item.ecg.id, { note })} placeholder="Interpretation note — kept with the ECG and printed on the report" />
         {canSign(user) ? (
           <div className="flex flex-wrap items-center gap-2">
-            <Button variant="strong" className="flex-1" disabled={pending > 0} onClick={sign}><ShieldCheck /> Sign & send report</Button>
-            <Button variant="secondary" onClick={() => { updateReview(item.ecg.id, { status: "repeat", note }, "Requested repeat ECG"); toast("Repeat ECG requested", { description: `${item.ecg.location} notified` }); navigate("/"); }}>Request repeat</Button>
+            <Button variant="strong" className="flex-1" disabled={pending > 0} onClick={() => (serverMode && site.signReauth ? setConfirming(true) : void sign())}><ShieldCheck /> Sign & send report</Button>
+            <Button variant="secondary" onClick={async () => { if (await updateReview(item.ecg.id, { status: "repeat", note }, "Requested repeat ECG")) { toast("Repeat ECG requested", serverMode ? undefined : { description: `${item.ecg.location} notified` }); navigate("/"); } }}>Request repeat</Button>
           </div>
         ) : (
-          <Button variant="strong" className="w-full" onClick={() => { updateReview(item.ecg.id, { status: "in_review", note }, "Sent ECG for reading"); toast.success("Sent to the cardiologist's worklist"); }}><Send /> Send for reading</Button>
+          <Button variant="strong" className="w-full" onClick={async () => { if (await updateReview(item.ecg.id, { status: "in_review", note }, "Sent ECG for reading")) toast.success("Sent to the cardiologist's worklist"); }}><Send /> Send for reading</Button>
         )}
         <p className="text-[0.72rem] text-muted-foreground">
-          {canSign(user) ? (pending > 0 ? `Decide on ${pending} more AI finding${pending > 1 ? "s" : ""} to sign.` : "Nothing leaves Cardiotic AI before sign-off.") : "Only a cardiologist can sign. Switch user from the account menu."}
+          {canSign(user) ? (pending > 0 ? `Decide on ${pending} more AI finding${pending > 1 ? "s" : ""} to sign.` : "Nothing leaves Cardiotic AI before sign-off.") : serverMode ? "Only a cardiologist can sign." : "Only a cardiologist can sign. Switch user from the account menu."}
         </p>
       </div>
     </Card>
@@ -333,8 +344,8 @@ function EcgPanel({ item, detail, signals, review, highlight }: {
         <div className="flex min-w-0 items-start gap-3">
           <div className="mt-0.5 flex size-8 shrink-0 items-center justify-center rounded-full bg-primary-soft text-primary-soft-foreground ring-1 ring-primary/10"><HeartPulse className="size-4" /></div>
           <div className="min-w-0">
-            <h3 className="text-[0.95rem] font-semibold tracking-tight">ECG 12-lead — resting</h3>
-            <p className="text-[0.8rem] text-muted-foreground">{fmtDateTime(item.ecg.recorded_at)} · {item.ecg.location} · ordered by {item.ecg.ordered_by}</p>
+            <h3 className="text-[0.95rem] font-semibold tracking-tight">ECG 12-lead — resting{item.ecg.layout?.startsWith("print") && <Badge tone="outline" className="ml-2 align-middle">Digitised printout {item.ecg.layout.replace("print-", "").replace("x", " × ")}</Badge>}</h3>
+            <p className="text-[0.8rem] text-muted-foreground">{[fmtDateTime(item.ecg.recorded_at), item.ecg.location, item.ecg.ordered_by && `ordered by ${item.ecg.ordered_by}`].filter(Boolean).join(" · ")}</p>
           </div>
         </div>
         <Segmented size="sm" value={view} onChange={setView} options={[{ value: "full", label: "Full ECG" }, { value: "median", label: "Median beats" }]} />
@@ -365,7 +376,7 @@ function EcgPanel({ item, detail, signals, review, highlight }: {
           <>
             <Ecg12View leads={signals.leads} fs={detail.fs} layout={layout} speed={Number(speed) as 25 | 50} gain={Number(gain) as 5 | 10 | 20}
               beats={showBeats ? beats : []} leadQuality={r.lead_quality} highlightLeads={highlight ? leadsFor(highlight) : []} caliper={caliper}
-              header={{ left: `${item.patient.name.toUpperCase()} · ${item.patient.sex}/${item.patient.age ?? "?"}Y · ${item.patient.mrn}`, right: `${speed} mm/s · ${gain} mm/mV · 0.05–150 Hz · ${item.ecg.device}` }} />
+              header={{ left: `${item.patient.name.toUpperCase()} · ${item.patient.sex || "?"}/${item.patient.age ?? "?"}Y · ${item.patient.mrn}`, right: `${speed} mm/s · ${gain} mm/mV · 0.05–150 Hz · ${item.ecg.device}` }} />
             <div className="mt-2 flex flex-wrap gap-x-4 gap-y-1 text-[0.72rem] text-muted-foreground">
               {caliper && <span className="font-medium text-primary">Drag across the ECG to measure; double-click to clear.</span>}
               {highlight && <span className="font-medium text-primary">Highlighted: leads that show {statementName(highlight)}.</span>}
@@ -427,6 +438,7 @@ export default function EcgReviewPage() {
           <Analysis item={item} detail={detail} review={rv} />
           <Findings item={item} detail={detail} review={rv} onShow={setHighlight} showing={highlight} />
           <SignPanel item={item} detail={detail} review={rv} />
+          <ReviewHistory id={item.ecg.id} />
         </div>
       </div>
       <Dialog open={infoOpen} onOpenChange={setInfoOpen}>

@@ -56,6 +56,21 @@ Real-data check (test split), share of 2.5 s windows rated:
 
 Synthetic labels are proxies derived from the injected noise level (see `quality/dataset.py`). The CinC 'too noisy' label is for the whole recording, so not every window in such a recording is bad.
 
+### 2.1 On real 12-lead ECGs (PTB-XL) — candidates v0.4–v0.6
+
+The 12-lead review uses the same model per lead. PTB-XL technicians noted baseline drift, static and burst noise and electrode problems per lead (parsed in `data/ptbxl_noise.py`; weak labels). On validation-fold ECGs without any note, v0.3 rated 19% of leads noisy (limb leads up to 46%; 76% of ECGs had at least one 'noisy' lead), driven by small high-frequency hiss on low-amplitude limb leads. Candidates: v0.4 = v0.3 recipe on 40 Hz low-passed input; v0.5 = v0.4 + clean PTB-XL 12-lead leads as training bases; v0.6 = v0.3's weights with a 40 Hz input filter, no retraining (suggested by a diagnostic on validation ECGs, so it also needed a test-fold confirmation).
+
+Rule, fixed before training: clean-lead 'not good' ≤ 5.0%; 12-lead synthetic unusable and not-good sensitivity no more than 2.0% below v0.3; MIT-BIH validation macro-F1 no more than 0.02 below; CinC 'too noisy' recall no more than 5.0% below; clean CinC rated unusable no more than 0.5% above; technician-note AUC no more than 0.03 below.
+
+| Version (validation) | Clean leads not good | Clean ECGs with a not-good lead | 12-lead injected: unusable caught | 12-lead injected: noisy or unusable caught | Note AUC | MIT-BIH val macro-F1 | CinC 'too noisy' caught | Passed |
+|---|---:|---:|---:|---:|---:|---:|---:|---|
+| v0.3 | 19.1% | 76.2% | 85.9% | 86.1% | 0.745 | 0.867 | 80.2% | current |
+| v0.4 | 14.8% | 67.0% | 96.5% | 87.6% | 0.712 | 0.876 | 90.6% | no |
+| v0.5 | 15.3% | 63.8% | 97.4% | 92.8% | 0.711 | 0.848 | 89.9% | no |
+| v0.6 | 1.8% | 15.7% | 50.5% | 56.5% | 0.679 | 0.681 | 74.3% | no |
+
+**None adopted; v0.3 stays.** Retraining on filtered input (v0.4, v0.5) catches far more real and injected noise, but still flags about 15% of un-annotated limb leads. Filtering v0.3's input (v0.6) removes the false flags but misses half of unusable leads. The limit is the label: 'noisy' is defined by injected noise power, not by whether a cardiologist can read the lead. A 12-lead quality model needs clinician-labelled leads (open issue 17).
+
 ## 3. Beat classifier (AI model #2)
 
 Inter-patient protocol (de Chazal): trained on DS1, model selected on 4 held-out DS1 patients, tested once on the 22 DS2 patients (49,685 beats).
@@ -381,6 +396,56 @@ Chapman–Shaoxing (held out; same country and ECG system as Ningbo, so not full
 
 v0.3 subgroups (PTB-XL test, superclass macro-AUC): female 0.917; male 0.939; age <40 0.936; age 40–65 0.918; age >65 0.918.
 
+### 7.6 Women vs men — where the gap comes from
+
+Validation fold only (1,050 women, mean age 69; 1,133 men, 61). Superclass AUC:
+
+| Superclass | Women | Men | Women, age 40–80 | Men, age 40–80 | Training prevalence women / men |
+|---|---:|---:|---:|---:|---:|
+| NORM | 0.955 | 0.944 | 0.938 | 0.941 | 50.6% / 37.2% |
+| MI | 0.917 | 0.946 | 0.905 | 0.941 | 19.0% / 30.8% |
+| STTC | 0.944 | 0.933 | 0.943 | 0.933 | 25.1% / 23.0% |
+| CD | 0.934 | 0.934 | 0.921 | 0.927 | 17.3% / 27.2% |
+| HYP | 0.913 | 0.900 | 0.895 | 0.906 | 10.7% / 13.5% |
+
+**The gap is myocardial infarction**; the other superclasses are within about 0.01 either way. Largest statement gaps (women vs men): IVCD 0.780 vs 0.847, IMI 0.913 vs 0.941, ABQRS 0.775 vs 0.794. Women are MI-positive less often in training, so the model sees fewer female MI ECGs.
+
+Candidate v0.4: v0.3 recipe with women's MI-positive training ECGs weighted 1.62x on the MI outputs. Rule (validation, fixed before training): {'ptbxl_val_all_drop_max': 0.003, 'ningbo_val_drop_max': 0.005, 'women_mi_auc_gain_min': 0.01, 'men_mi_auc_drop_max': 0.005}.
+
+| Validation | v0.3 | v0.4 |
+|---|---:|---:|
+| ptbxl_val_all | 0.931 | 0.932 |
+| ningbo_val_mapped | 0.980 | 0.980 |
+| mi_auc_women | 0.917 | 0.923 |
+| mi_auc_men | 0.946 | 0.947 |
+| superclass_women | 0.932 | 0.934 |
+| superclass_men | 0.931 | 0.933 |
+
+**Chosen: v0.3.** Checks: ptbxl_val_all pass, ningbo_val_mapped pass, mi_auc_women fail, mi_auc_men pass.
+
+### 7.7 Per-site operating points — simulated installation
+
+Thresholds were set on a random half of Chapman–Shaoxing (5,323 ECGs, policy `max_f1`, statements with fewer than 20 site positives keep the model's threshold) and scored on the other half (5,323). `ecg12/site.py` is the installation tool; a site configuration changes thresholds only, never the model.
+
+| Statement | ECGs (eval half) | PTB-XL threshold: Se / PPV | Site threshold: Se / PPV |
+|---|---:|---:|---:|
+| SBRAD | 2,013 | 98.9% / 98.9% | 99.2% / 98.3% |
+| SR | 901 | 96.7% / 89.7% | 94.6% / 92.6% |
+| AFIB | 857 | 97.4% / 76.4% | 93.5% / 85.2% |
+| STACH | 755 | 95.5% / 96.6% | 96.4% / 95.2% |
+| SVTAC | 306 | 76.5% / 83.6% | 90.5% / 77.8% |
+| CRBBB | 244 | 81.6% / 96.1% | 79.9% / 96.5% |
+| AFLT | 209 | 11.0% / 25.6% | 67.5% / 22.2% |
+| SARRH | 206 | 91.7% / 53.1% | 74.8% / 69.1% |
+| PVC | 144 | 77.8% / 84.2% | 84.0% / 77.6% |
+| 1AVB | 137 | 77.4% / 68.8% | 71.5% / 74.8% |
+| PAC | 128 | 71.1% / 66.9% | 69.5% / 66.9% |
+| LAFB | 57 | 66.7% / 45.8% | 64.9% / 50.0% |
+| CLBBB | 44 | 88.6% / 83.0% | 88.6% / 69.6% |
+| LNGQT | 27 | 11.1% / 8.6% | 11.1% / 15.8% |
+
+Site thresholds help where the hospital's convention differs (AF PPV, SVT and flutter sensitivity) and change little where it does not. They do not make a weak statement strong: atrial flutter reaches 67.5% sensitivity only at 22.2% PPV, and 45.5% of flutter ECGs are also called atrial fibrillation. Long QT stays weak. Chapman's condition labels are not exhaustive, so PPV is a lower bound.
+
 ## 8. Issues found while testing
 
 ### Fixed
@@ -394,16 +459,134 @@ v0.3 subgroups (PTB-XL test, superclass macro-AUC): female 0.917; male 0.939; ag
 7b. **Statement model v0.2 learned 'no PVC' from 27,901 Ningbo ECGs** because the label map used a PVC code that dataset never uses (section 7.5). Fixed in v0.3 with a map built from the dataset's actual code list; Chapman PVC AUC 0.907 → 0.990. Lesson, now a rule: before training on a new dataset, list every label code it actually uses and check each mapped statement has positives.
 
 ### Open (next work)
-8. **AF over-called in ectopy-rich recordings — four candidates tried, none adopted** (section 4). Every candidate cut false AF substantially but lost real AF in some patient. With the MIT-BIH AF Database (8 validation AF patients) the pre-declared rule now catches this on validation. On fresh AFDB test patients, v0.1 itself finds 97.4% of AF windows with 95.5% positive predictivity, so the false-alarm problem is concentrated in non-AF patients with frequent ectopy (MIT-BIH DS2: PPV ~60%). Next options: (a) an explicit AF-probability operating point chosen on validation per use case (screening vs. review) — a transparent sensitivity/false-alarm trade-off; (b) more AF data (Long-Term AF Database, 84 patients); (c) beat labels inside AF for a beat classifier that is reliable during AF.
+8. **AF over-called in ectopy-rich recordings — four candidates tried, none adopted** (section 4). Every candidate cut false AF substantially but lost real AF in some patient. With the MIT-BIH AF Database (8 validation AF patients) the pre-declared rule now catches this on validation. On fresh AFDB test patients, v0.1 itself finds 97.4% of AF windows with 95.5% positive predictivity, so the false-alarm problem is concentrated in non-AF patients with frequent ectopy (MIT-BIH DS2: PPV ~60%). Done since: an AF-probability operating point per use case, chosen on validation (section 12): a screening mode ships as a site option; a fewer-false-alarms mode failed its offering test. Next options: (b) more AF data (Long-Term AF Database, 84 patients); (c) beat labels inside AF for a beat classifier that is reliable during AF.
 8b. **The beat classifier labels some AF beats as ventricular**, on handheld lead I especially (a quarter of CinC AF windows had ≥10% 'PVCs'). Anything built on its PVC labels must be restricted to leads where it is validated.
 9. **Supraventricular (S) and fusion (F) beats are weak** (S Se ~30%, F ~0%). The v0.2 augmentation recipe scored lower on validation and was not adopted. Next: more S/F data (INCART, long-term AF database), patient-adaptive RR features.
 10. **Beat-model calibration does not transfer across patients.** A temperature fitted on the 4 validation patients made test ECE worse (slightly under-confident). The rhythm model's calibration did improve on test. Next: calibrate beats on a larger, more varied patient set; until then beat confidence levels must not be shown as calibrated in any UI.
 11. **Proxy and weak labels.** Synthetic quality labels come from known noise levels; CinC 'too noisy' labels are per recording, not per window. Clinician-labelled windows are needed.
 12. **Public data only.** MIT-BIH (1970s Holter, MLII) and CinC 2017 (handheld, lead I). Performance on modern 12-lead carts and OT/ICU monitors is unknown until tested on partner-hospital data.
 13. **CinC split is by record, not patient** (no patient IDs are published), so some test records may share a patient with training records. The cross-dataset MIT-BIH result is the stronger generalisation evidence.
-14. **Rare 12-lead statements are still weak.** Atrial flutter: Chapman sensitivity 9% (no trustworthy flutter training labels: Ningbo's are mislabelled fibrillation). Long QT: AUC 0.93 on Chapman but sensitivity 22% at the PTB-XL threshold. WPW has 8 PTB-XL test ECGs. Next: flutter data with verified labels (e.g. CODE-15%, MIMIC-IV-ECG; licences in PRODUCT_PLAN §7) and per-site operating points (section 7.4).
-15. **Sex gap in the 12-lead model.** Superclass macro-AUC on PTB-XL test: v0.1 0.914 women vs 0.935 men; v0.3 0.917 vs 0.939 — more data did not close it. Needs investigation (sex-specific criteria such as LVH voltage, class balance) before any claim; subgroup results must be part of every future model card.
+14. **Rare 12-lead statements are still weak.** Atrial flutter: Chapman sensitivity 9% (no trustworthy flutter training labels: Ningbo's are mislabelled fibrillation). Long QT: AUC 0.93 on Chapman but sensitivity 22% at the PTB-XL threshold. WPW has 8 PTB-XL test ECGs. Per-site thresholds raise flutter sensitivity to about 67% but at about 22% PPV (section 7.7), and atrial-activity features (section 11) did not clear the pre-declared bar, so flutter must not be claimed. Next: flutter data with verified labels (e.g. CODE-15%, MIMIC-IV-ECG; licences in PRODUCT_PLAN §7).
+15. **Sex gap in the 12-lead model.** Superclass macro-AUC on PTB-XL test: v0.1 0.914 women vs 0.935 men; v0.3 0.917 vs 0.939 — more data did not close it. Section 7.6: the gap is myocardial infarction (validation, age 40–80: about 0.905 women vs 0.941 men); other superclasses are even. Subgroup results must be part of every future model card.
 16. **12-lead measurements are checked against other algorithms, not a referee.** IEC 60601-2-25 requires the CSE database (licensed). PR is not measured beyond 300 ms (very long first-degree AV block) and paced ECGs are not handled specially.
-17. **The signal-quality model was trained on Holter lead II, not 12-lead ECGs.** On clean PTB-XL validation ECGs it rates 0.35% of leads unusable (about 1 ECG in 25 gets an 'unusable lead' note) and 20% noisy. Next: train it on 12-lead data, e.g. using PTB-XL's own noise and electrode annotations.
+17. **The signal-quality model was trained on Holter lead II, not 12-lead ECGs.** On clean PTB-XL validation ECGs it rates 0.35% of leads unusable and 19% noisy (76% of ECGs show a 'noisy' lead). Three 12-lead candidates were rejected by a pre-declared rule (section 2.1). Next: clinician-labelled 12-lead leads (readable / noisy / unusable); until then the review screen should show 'noisy' as a soft hint, not a warning.
 18. **Two countries, no Indian or US data yet.** PTB-XL (Schiller devices, Germany, 1989–1996) and Chapman/Ningbo (China, 2013–2018). Performance on today's ECG carts in Indian and US hospitals is unknown until tested on partner data.
-19. **Thresholds are per site.** The same model needs different yes/no thresholds where hospitals label differently (section 7.3–7.4). The product must let each site set and verify its operating points on local data at installation.
+19. **Thresholds are per site.** The same model needs different yes/no thresholds where hospitals label differently (section 7.3–7.4). Tool and simulated installation: section 7.7. The engine loads a signed-off site configuration (`cardiotic-engine site-config` drafts it; the cardiology lead approves it).
+
+## 9. ECG image digitiser
+
+Real PTB-XL test-fold ECGs (40) were rendered as the product's PDF report, read back by the digitiser and compared with the original samples (lead by lead, in the 10 s a printout shows). A scan is the page rendered at 200 dpi; the 'photo' is that scan rotated 2°, blurred and JPEG-compressed at quality 70.
+
+| Input | Leads compared | Median correlation | 10th percentile | Median error (µV) |
+|---|---:|---:|---:|---:|
+| vector PDF | 480 | 1.000 | 0.998 | 4 |
+| scan, 200 dpi | 480 | 0.948 | 0.888 | 47 |
+| rotated, blurred JPEG (photo) | 480 | 0.943 | 0.879 | 50 |
+
+Files that failed to read: 0. The digitiser is also tested against printouts drawn by another renderer (matplotlib). Limits: real phone photos add perspective, shadows and curved paper that are not simulated here; each cart's own printout style needs a check with real printouts.
+
+### 9.1 What a printed 3 × 4 ECG still contains
+
+A 3 × 4 printout shows each lead for 2.5 s (lead II for 10 s). PTB-XL validation fold (500 ECGs) masked that way:
+
+- Statements from the full-ECG model with no retraining: macro-AUC 0.939 → 0.870; superclass 0.950 → 0.864; atrial fibrillation AUC 0.994 → 0.991.
+
+| Measurement vs GE 12SL | From | Mean ± SD of difference | Within tolerance |
+|---|---|---:|---:|
+| Heart rate (±5 bpm) | full 12 leads | +0.1 ± 1.9 | 97.6% |
+| Heart rate (±5 bpm) | lead II strip only | +1.1 ± 6.3 | 92.0% |
+| PR (±10 ms) | full 12 leads | -6.4 ± 14.1 | 60.6% |
+| PR (±10 ms) | lead II strip only | +0.3 ± 16.8 | 67.4% |
+| QRS (±10 ms) | full 12 leads | +0.4 ± 13.3 | 83.4% |
+| QRS (±10 ms) | lead II strip only | -7.1 ± 41.3 | 37.0% |
+| QRS (±10 ms) | 2.5 s columns | +5.4 ± 34.5 | 57.6% |
+| QT (±20 ms) | full 12 leads | +0.1 ± 22.9 | 88.4% |
+| QT (±20 ms) | lead II strip only | +11.5 ± 67.6 | 69.8% |
+| QT (±20 ms) | 2.5 s columns | -2.1 ± 44.9 | 65.9% |
+
+**Decision:** from a 3 × 4 printout the engine reports heart rate and PR (from the 10 s rhythm strip) but not QRS, QT or QTc: their error from one lead or 2.5 s columns is several times larger than from the full ECG. A 12 × 1 printout carries all leads for 10 s and is analysed in full.
+
+### 9.2 Printout statement model
+
+Rule, fixed before training: adopt `print-v0.1` for digitised printouts only if its validation macro-AUC (all statements, printout layout) beats v0.3 on the same masked data by at least 0.03 and its superclass macro-AUC is at least 0.9.
+
+| Validation, printout layout | All statements | Superclass |
+|---|---:|---:|
+| v0.3 (full ECG) | 0.931 | 0.932 |
+| v0.3 (printout) | 0.857 | 0.836 |
+| print-v0.1 (printout) | 0.929 | 0.934 |
+
+Gain on all statements: +0.071. **Adopted: print-v0.1.**
+
+### 9.3 End to end on unseen ECGs
+
+PTB-XL test fold (196 ECGs, scored once; 4 could not be digitised): the product's PDF report, read back by the digitiser, analysed by the printout model.
+
+| Input | Macro-AUC, all statements | Macro-AUC, superclass |
+|---|---:|---:|
+| original, masked | 0.920 | 0.922 |
+| vector PDF | 0.913 | 0.912 |
+| scan, 200 dpi | 0.908 | 0.912 |
+
+Heart rate against the same analysis of the original ECG: vector PDF: -0.1 ± 3.7 bpm, 97% within 5 bpm; scan, 200 dpi: +0.8 ± 6.7 bpm, 97% within 5 bpm.
+Reading from paper costs about 0.01 of AUC against the original; a printed ECG is not a replacement for the digital recording, and the engine says it was digitised.
+
+## 10. 24-hour Holter: analysis in 30-minute sections
+
+Recordings longer than 32 minutes are analysed in 30-minute sections with a minute of overlap either side, then merged and summarised once (the beat model was trained on 30-minute records). One-pass against sectioned analysis on 2 h of real MIT-BIH data:
+
+| Data | Beats (one pass / sections) | Same beat position | Same beat class | Same rhythm window | Heart rate |
+|---|---:|---:|---:|---:|---|
+| one patient (record 221, repeated) | 9,677 / 9,677 | 100.00% | 100.0% | 99.8% | 84.4 / 84.4 |
+| one patient (record 203, repeated) | 11,722 / 11,722 | 100.00% | 99.9% | 100.0% | 92.3 / 92.3 |
+| four different patients joined | 9,605 / 9,605 | 99.95% | 92.4% | 100.0% | 85.0 / 84.0 |
+
+A 24 h recording (115,818 beats) takes 59 s and about 1290 MB (one pass: about 2,800 MB). Where classes differ (joined records of different patients), the beat model's record-level amplitude scale is computed per section instead of over the joined recording; for a single patient the two agree.
+
+## 11. Atrial flutter: can signal processing help?
+
+Flutter is the weakest statement (Chapman sensitivity 9% at the PTB-XL threshold). Atrial-activity features (QRST cancellation, then spectral peak and organisation at 3–10 Hz in II, aVF and V1; `ecg12/flutter.py`) were added to the model's own flutter and AF probabilities in a logistic regression. Rule, fixed before any result: adopt if 5-fold cross-validated F1 on the development half of Chapman–Shaoxing (5,322 ECGs, 236 with flutter) beats the best F1 of the model's flutter probability alone by at least 0.1.
+
+Development half: detector F1 0.438 vs model alone 0.346 (gain +0.091). **Not adopted.**
+
+Held-out half (5,323 ECGs, 209 with flutter), scored once:
+
+| | AUC | Sensitivity | PPV | F1 |
+|---|---:|---:|---:|---:|
+| Detector | 0.928 | 54.1% | 30.2% | 0.388 |
+| Model alone, best threshold | 0.903 | 67.5% | 22.2% | 0.335 |
+| Model, PTB-XL threshold | — | 11.0% | 25.6% | 0.154 |
+
+The features help a little (AUC 0.90 → 0.93) but not enough to claim flutter detection: at about 54% sensitivity the PPV is about 30%. Flutter stays out of the product's claims; the per-site thresholds (§7.7) remain the way to trade sensitivity against false alarms.
+
+## 12. Atrial fibrillation operating points (long recordings)
+
+Four retraining attempts at the AF over-call were rejected (§4). Instead of retraining, the shipped rhythm model's own probabilities are turned into an AF call in different ways, and the site chooses. Windows are 30 s, from AFDB and MIT-BIH, pooled; the thresholds were chosen on the validation patients only and the test patients are scored once. The rule, fixed before the test split was computed:
+
+> (written before any test-split result was computed; windows are pooled over AFDB-val and MIT-BIH-val):
+>   REVIEW    ("fewer false alarms"): the lowest threshold t on p(AF) with val PPV >= 0.90 and val sensitivity >= 0.90.
+>             Offered only if its val false-AF windows are at most 50% of argmax's and its val sensitivity is at most
+>             5 points below argmax's.
+>   SCREENING ("do not miss AF"): the highest threshold t with val sensitivity >= 0.99.
+>             Offered only if its val sensitivity is at least 2 points above argmax's and its val PPV is >= 0.50.
+>   An offered mode is shipped as an option the site can choose; the default stays argmax ("balanced"). The measured test
+>   numbers of every mode are shown with the option. A mode that is not offered is not shipped.
+> 
+> AMENDMENT (made after the first run, and recorded in the result file): REVIEW was declared as "the lowest threshold", which
+> selects the end of the feasible interval with the MOST false alarms and contradicts its stated purpose. The first run followed the
+> text literally ("review_as_declared" in the result: not offered, because it failed the offering test) and its test numbers were
+> printed before the mistake was noticed. The corrected rule picks the HIGHEST threshold with val PPV >= 0.90 and val sensitivity >= 0.90
+> (fewest false alarms among those that keep the sensitivity); everything else is unchanged and the threshold is still chosen on validation data only.
+
+Validation windows: 9,912; test windows: 9,652.
+
+| Mode | Threshold on p(AF) | Offered | Val sensitivity | Val PPV | Test sensitivity | Test PPV | Test false-AF windows | Test missed AF windows |
+|---|---:|---|---:|---:|---:|---:|---:|---:|
+| Balanced (default: AF when most probable) | — | yes | 95.0% | 95.0% | 97.4% | 92.8% | 254 | 88 |
+| Screening | 0.127 | yes | 99.0% | 92.7% | 99.1% | 84.5% | 610 | 31 |
+| Review (fewer false alarms), corrected rule | 0.611 | no | 90.0% | 95.7% | 96.0% | 95.1% | 166 | 134 |
+| Review, rule exactly as first declared | 0.038 | no | 99.2% | 90.0% | 99.7% | 75.4% | 1095 | 11 |
+
+**Shipped:** *balanced* (unchanged default) and *screening* (a site setting: Settings → Site). Screening finds more AF windows and pays with more false alarms; both sides are shown next to the setting. **Not shipped:** the fewer-false-alarms mode failed its offering test on validation.
+
+**A mistake in the rule, recorded openly.** The rule first said the review mode takes the *lowest* threshold meeting the constraints, which selects the end with the *most* false alarms and contradicts the mode's purpose. The first run followed the text literally (last row: not offered; its test numbers were printed before the mistake was noticed). The direction was then corrected to the highest threshold (row 3) with everything else unchanged, and the threshold is still chosen on validation data only. The corrected mode was also not offered. Limits: public Holter data only; AFDB and MIT-BIH are 1980s–1990s recordings on two channels; the figures are window-level and pooled over patients, so a few records dominate the false alarms (§4); a 12-lead ECG's rhythm statements are unaffected.
