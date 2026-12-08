@@ -7,7 +7,6 @@ validation folds; fold 10 is scored once per version.
 
 from __future__ import annotations
 
-import copy
 import itertools
 import json
 import time
@@ -46,7 +45,15 @@ ECG12_VERSIONS = {
     # back from paper / PDF by the digitiser. Train, validation and test data are all masked the same way.
     "print-v0.1": {"epochs": 8, "width": 64, "lr": 3e-4, "weight_decay": 1e-2, "batch": 128, "ningbo": True, "ningbo_map": "v0.3",
                    "init_from": "v0.3", "print_mask": True},
+    # v0.5 (GPU recipe, added Dec 2026 for training on Kaggle / a lab GPU): v0.3's data and label map, twice the width and twice
+    # the epochs. About 4x the compute of v0.3: an hour or two on one T4/P100, many hours on a CPU. Judged by ECG12_V05_RULE.
+    "v0.5": {"epochs": 40, "width": 128, "lr": 1e-3, "weight_decay": 1e-2, "batch": 256, "ningbo": True, "ningbo_map": "v0.3"},
 }
+# Pre-declared on 8 Dec 2026, before any v0.5 was trained: a bigger model must EARN its cost. Adopt v0.5 over v0.3 only if, on
+# VALIDATION data, PTB-XL fold-9 macro-AUC (all statements) is at least 0.005 higher AND the Ningbo validation macro-AUC (mapped
+# statements) is not lower by more than 0.002. The test fold and Chapman are scored afterwards, once, whatever the decision.
+ECG12_V05_RULE = ("Adopt v0.5 over v0.3 only if PTB-XL validation macro-AUC (all statements) is >= 0.005 higher and Ningbo validation "
+                  "macro-AUC (mapped statements) is at most 0.002 lower. Validation data only; fixed before v0.5 was trained.")
 # Pre-declared before print-v0.1 was trained: adopt it for digitised printouts only if, on VALIDATION data masked as a
 # printout, its macro-AUC (all statements) beats v0.3 on the same masked data by at least 0.03 and its superclass
 # macro-AUC is at least 0.90. Otherwise digitised printouts get rhythm and measurements only, no statements.
@@ -98,8 +105,14 @@ def _augment(xb: torch.Tensor, rng: np.random.Generator) -> torch.Tensor:
 
 @torch.no_grad()
 def _logits(model: nn.Module, x: np.ndarray, batch: int = 256) -> np.ndarray:
+    from cardiotic_ml.train_utils import device
     model.eval()
-    return np.concatenate([model(torch.from_numpy(x[i:i + batch])).numpy() for i in range(0, len(x), batch)])
+    dev, home = device(), next(model.parameters()).device
+    model.to(dev)
+    try:
+        return np.concatenate([model(torch.from_numpy(x[i:i + batch]).to(dev)).cpu().numpy() for i in range(0, len(x), batch)])
+    finally:
+        model.to(home)
 
 
 def _masked_macro_auc(y: np.ndarray, p: np.ndarray, unknown: np.ndarray, cols: list[int]) -> float:
@@ -229,10 +242,14 @@ def train_ecg12(version: str = "v0.1") -> dict:
         if nb:
             nb = {k: (printlayout.mask(v[0]), v[1], v[2]) for k, v in nb.items()}
             xtr = torch.cat([xtr, torch.from_numpy(nb["train"][0])])
+    from cardiotic_ml.train_utils import cpu_state, device
+    dev = device()
+    print(f"training on {dev}", flush=True)
     model = ECG12Net(y.shape[1], width=spec["width"])
     if spec.get("init_from"):
         from cardiotic_ml.paths import ARTIFACTS_DIR
         model.load_state_dict(torch.load(ARTIFACTS_DIR / f"ecg12_net_{spec['init_from']}.pt", weights_only=True))
+    model.to(dev)  # before the optimiser is built, so its state lives on the same device
     opt = torch.optim.AdamW(model.parameters(), lr=spec["lr"], weight_decay=spec["weight_decay"])
     steps = spec["epochs"] * int(np.ceil(len(xtr) / spec["batch"]))
     sched = torch.optim.lr_scheduler.OneCycleLR(opt, max_lr=spec["lr"], total_steps=steps)
@@ -242,7 +259,7 @@ def train_ecg12(version: str = "v0.1") -> dict:
     ckpt = REPORTS_DIR.parent / "cache" / f"ecg12_net_{version}.resume.pt"
     start = 0
     if ckpt.exists():
-        st = torch.load(ckpt, weights_only=False)
+        st = torch.load(ckpt, weights_only=False, map_location=dev)
         model.load_state_dict(st["model"]); opt.load_state_dict(st["opt"]); sched.load_state_dict(st["sched"])
         rng.bit_generator.state = st["numpy_rng"]; torch.set_rng_state(st["torch_rng"])
         best, best_auc, history, start = st["best"], st["best_auc"], st["history"], st["epoch"]
@@ -254,7 +271,9 @@ def train_ecg12(version: str = "v0.1") -> dict:
         for i in range(0, len(order), spec["batch"]):
             idx = order[i:i + spec["batch"]]
             opt.zero_grad()
-            loss = (loss_fn(model(_augment(xtr[idx], rng)), ytr[idx]) * mtr[idx]).sum() / mtr[idx].sum()
+            xb = _augment(xtr[idx], rng).to(dev, non_blocking=True)  # augmented on the CPU: same random numbers on any machine
+            yb, mb = ytr[idx].to(dev, non_blocking=True), mtr[idx].to(dev, non_blocking=True)
+            loss = (loss_fn(model(xb), yb) * mb).sum() / mb.sum()
             loss.backward()
             opt.step(); sched.step()
             total += loss.item() * len(idx)
@@ -266,12 +285,13 @@ def train_ecg12(version: str = "v0.1") -> dict:
               + (f"  Ningbo val {nb_auc:.4f}" if nb else "") + f"  ({time.time() - t0:.0f}s)", flush=True)
         auc = auc if nb_auc is None else (auc + nb_auc) / 2
         if auc > best_auc:
-            best_auc, best = auc, copy.deepcopy(model.state_dict())
+            best_auc, best = auc, cpu_state(model)
         ckpt.parent.mkdir(parents=True, exist_ok=True)
         torch.save({"model": model.state_dict(), "opt": opt.state_dict(), "sched": sched.state_dict(),
                     "numpy_rng": rng.bit_generator.state, "torch_rng": torch.get_rng_state(), "best": best,
                     "best_auc": best_auc, "history": history, "epoch": epoch + 1}, ckpt.with_suffix(".tmp"))
         ckpt.with_suffix(".tmp").replace(ckpt)
+    model.to("cpu")  # saved weights must load on machines without a GPU
     model.load_state_dict(best)
     ckpt.unlink(missing_ok=True)
 
@@ -640,12 +660,15 @@ def select_ecg12(candidate: str = "v0.3", current: str = "v0.2", versions: tuple
             for c in r.unknown():
                 un[i, labels.index(c)] = 1
         nbv[v] = _masked_macro_auc(yn, p, un, [labels.index(c) for c in ningbo.MAPPED])
-    adopt = ptb[current] - ptb[candidate] <= 0.005 and nbv[candidate] > nbv[current]
-    result = _meta(task="ecg12_selection", rule=ECG12_SELECTION_RULE, label_map=ningbo.MAP_VERSION, current=current,
+    if candidate == "v0.5":
+        adopt = ptb[candidate] - ptb[current] >= 0.005 and nbv[current] - nbv[candidate] <= 0.002
+    else:
+        adopt = ptb[current] - ptb[candidate] <= 0.005 and nbv[candidate] > nbv[current]
+    result = _meta(task="ecg12_selection", rule=ECG12_V05_RULE if candidate == "v0.5" else ECG12_SELECTION_RULE, label_map=ningbo.MAP_VERSION, current=current,
                    candidate=candidate, ptbxl_val_all=ptb, ningbo_val_mapped=nbv, chosen=candidate if adopt else current,
                    history="v0.2 was adopted over v0.1 by this rule with the v0.2 label map; its external-test PVC drop "
                            "led to finding the label-map error fixed in v0.3.")
-    _write("ecg12_selection", result)
+    _write("ecg12_selection" if candidate != "v0.5" else "ecg12_selection_v0.5", result)
     print(json.dumps({k: result[k] for k in ("ptbxl_val_all", "ningbo_val_mapped", "chosen")}), flush=True)
     return result
 

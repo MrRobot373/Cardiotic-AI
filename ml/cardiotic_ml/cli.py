@@ -70,7 +70,7 @@ def main(argv: list[str] | None = None) -> None:
     em = sub.add_parser("eval-ecg12-measure"); em.add_argument("--version", default="v0.2"); em.add_argument("--split", default="val", choices=["val", "test"])
     ex = sub.add_parser("eval-ecg12-external"); ex.add_argument("--version", default="v0.1")
     sub.add_parser("eval-ecg12-rules")
-    sub.add_parser("select-ecg12")
+    se = sub.add_parser("select-ecg12"); se.add_argument("--candidate", default="v0.3"); se.add_argument("--current", default="v0.2")
     sg = sub.add_parser("ecg12-sex-gap"); sg.add_argument("--version", default="v0.3")
     a12 = sub.add_parser("analyze-12lead"); a12.add_argument("--ecg-id", type=int, required=True)
     a12.add_argument("--out", default="analysis_12lead.json"); a12.add_argument("--plot", default=None)
@@ -175,7 +175,8 @@ def main(argv: list[str] | None = None) -> None:
         eval_rules()
     elif args.cmd == "select-ecg12":
         from cardiotic_ml.experiments_ecg12 import select_ecg12
-        select_ecg12()
+        versions = tuple(dict.fromkeys(("v0.1", "v0.2", "v0.3", args.current, args.candidate)))
+        select_ecg12(args.candidate, args.current, versions)
     elif args.cmd == "analyze-12lead":
         from cardiotic_ml.data import ptbxl
         from cardiotic_ml.ecg12.analyze import Models12, analyze_12lead, plot_12lead
