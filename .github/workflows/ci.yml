@@ -61,6 +61,7 @@ jobs:
         run: |
           pip install --require-hashes -r deploy/requirements.lock
           pip install --no-deps ./ml ./engine ./server
+          pip install matplotlib   # draws the paper-ECG printout the digitiser flow uploads (e2e-server/make_files.py)
       - name: Browser flows (static sample build and against the server)
         run: |
           cd frontend
