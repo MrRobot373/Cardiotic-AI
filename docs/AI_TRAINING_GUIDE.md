@@ -127,7 +127,7 @@ experiment, but **it won't fix the weak findings**; only more data does that (C-
 | Dataset | Size | Licence | What it adds |
 |---|---|---|---|
 | CODE-15% (Brazil, Zenodo) | 345,000 ECGs | CC BY 4.0 | AF, LBBB, RBBB, 1st-degree AV block, sinus bradycardia/tachycardia at huge scale |
-| PhysioNet Challenge 2020/2021 sets (Georgia, CPSC 2018, St Petersburg…) | about 88,000 ECGs | per set; check each | many more statements, incl. long QT and AV blocks |
+| PhysioNet Challenge 2021 sets (Georgia, CPSC 2018 + Extra, St Petersburg…) | about 88,000 ECGs | CC BY 4.0 (checked Dec 2026) | **Georgia (USA): 1,391 long QT, 186 flutter**; CPSC-Extra: 27 complete and 21 second-degree AV block (see Part E) |
 | MIMIC-IV-ECG (USA) | about 800,000 ECGs | **access and commercial-use terms must be checked** on PhysioNet | US population (FDA will want US data) |
 | **Your partner hospital** (Indian patients) | hundreds to thousands, labelled by 2 cardiologists | your data agreement | **the most valuable**: your population and devices. Train on **your own server**, never on Kaggle |
 
@@ -162,7 +162,8 @@ the hospital's own labelled ECGs. On a simulated installation this raised flutte
 - Reproduce today's model: `train-beats --version v0.2`, then `calibrate-beats`.
 
 ### Model 5 — Signal quality
-- **Training can't fix this without labels.** Three attempts (v0.4–v0.6) failed their rule, because the "noisy" labels came from simulated noise and
+- **Public option first:** PhysioNet Challenge 2011 (ODC-By 1.0) has 12-lead recordings labelled acceptable / unacceptable (per recording, not per lead). It can train or check a 12-lead quality gate; a loader is needed.
+- **Training can't fix this fully without labels.** Three attempts (v0.4–v0.6) failed their rule, because the "noisy" labels came from simulated noise and
   technician notes. **Fix:** have technicians label about 2,000 real 12-lead leads as readable / noisy / unusable (a few hours of work with a simple
   labelling page; ask Claude to build one). Then retrain with `select-quality` and its existing rule.
 
@@ -193,3 +194,44 @@ the hospital's own labelled ECGs. On a simulated installation this raised flutte
 5. **Site thresholds made for the old model stop working** (they're tied to the model version); the server switches them off and says so. Re-run the site calibration.
 6. Rebuild the Docker image, run `deploy/container_test.sh`, open a pull request, and let CI pass.
 7. Update `docs/regulatory/MODEL_CARDS.md` with the new numbers, including any that got worse. After regulatory clearance, a model change needs the change-control process agreed with the regulator.
+
+---
+
+## Part E — the weak findings: real data counts and a plan for each (checked 8 Dec 2026)
+
+**Why they're weak:** too few examples. Counts across all 21,799 PTB-XL ECGs (what the model mainly learned from) and in the whole public
+PhysioNet Challenge 2021 collection (about 88,000 ECGs, CC BY 4.0; counts from the organisers' `dx_mapping_*.csv`):
+
+| Finding | Measured now | PTB-XL (all folds) | Already in training via Ningbo | **New** public cases available | Public data can fix it? |
+|---|---|---:|---:|---|---|
+| Long QT | 18% | 117 | 337 | **Georgia 1,391**, Chapman 57 (external test only) | **Yes, best chance.** Georgia is US data too |
+| Atrial flutter | 43% (9% external) | 73 | Ningbo's 7,615 are **not trusted** (found to be mislabelled AF; RESULTS §8) | Georgia 186, CPSC-Extra 54 (about 240) | **Partly.** Hospital cases are still needed |
+| Complete heart block (3AVB) | unknown (2 test cases) | 16 | 75 | CPSC-Extra 27, Georgia 8 (35) | **No:** about 126 in all public data. Needs hospital archive cases |
+| 2nd-degree AV block | unknown (1 test case) | 14 | 58 | Georgia 23, CPSC-Extra 21 (44) | **No:** same as above |
+| Anterior MI ("AMI" label) | 8.6% | 353 | 57 | CPSC-Extra 62 | **Mostly a label issue:** PTB-XL codes most anterior infarcts as *anteroseptal* (ASMI, 2,357 ECGs), which the model catches **78%** (AUC 0.969). Next step: score "any anterior MI" (AMI + ASMI + ALMI) together. Acute MI/STEMI is a different question (only 55 public cases): hospital data needed |
+| Inferior MI | 61% | 2,676 | partly | few | Partly. More MI data (hospital) and a bigger model (v0.5) |
+| MI in women | 0.917 vs 0.939 | women with MI 1,961 (19%) vs men 3,327 (29%) | | | Hospital data with enough women; check by sex on every version |
+| Supraventricular beats (Holter) | 32% | — | — | **INCART 1,960** (training today: 647) | **Yes, likely a clear gain** (ODC-By 1.0) |
+| Fusion beats (Holter) | ~0% | — | — | INCART 219 (today: 414) | **No.** Too rare everywhere; consider merging fusion into "ventricular" (clinically acceptable) rather than chasing it |
+| AF over-call with many extra beats | 60% right | — | — | **Long-Term AF Database: 84 recordings of about 24 h** (ODC-By), INCART's 20,013 ventricular beats as AF-negative examples | **Yes, likely** |
+| 12-lead signal quality | 19% false "noisy" | — | — | **Challenge 2011**: 12-lead, acceptable/unacceptable (ODC-By) | **Partly**; per-lead labels from technicians are still best |
+
+**Correction to earlier advice:** using a QTc measurement rule instead of the AI for long QT was already tested (`ecg12_rules_v0.1.json`): the rule
+scored worse (F1 0.06 vs the model's 0.29 on PTB-XL validation; 0.05 vs 0.02 on Chapman), partly because the datasets' long-QT labels are themselves
+inconsistent. Georgia's 1,391 labelled cases are the better route.
+
+### What has to be built before training (code; ask Claude)
+| Loader | Unlocks | Effort |
+|---|---|---|
+| **Challenge 2021 loader** (Georgia + CPSC-Extra; WFDB files with SNOMED codes, like the existing Ningbo loader) | long QT, flutter, AV blocks, more MI | 1–2 days |
+| **INCART loader** (12-lead Holter, beat annotations) | supraventricular beats, AF-negative ectopy | about 1 day |
+| **Long-Term AF loader** | AF over-call | about 1 day |
+| **Challenge 2011 loader** | 12-lead quality gate | about 1 day |
+
+### Order on Kaggle (after the loaders exist)
+1. `get_data.sh` with the new datasets → save as a Kaggle Dataset.
+2. **12-lead v0.6** = v0.3's recipe + Georgia + CPSC-Extra (statements each set doesn't label are masked). Write its rule first: validation AUC
+   not lower and long-QT / flutter validation sensitivity higher. Train on the GPU, select on validation, and score the test set and Chapman once.
+3. **Beats v0.3** with INCART (inter-patient split) and **rhythm v0.6** with LTAFDB + INCART ectopy, each with its own rule.
+4. Complete heart block, 2nd-degree block and acute MI: **only hospital data can settle them**. Collect at least 100–150 confirmed cases each from
+   the partner hospital's archive and train on **your own server** (never Kaggle).
