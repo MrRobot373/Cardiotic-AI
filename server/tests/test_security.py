@@ -406,3 +406,44 @@ def test_request_log_shows_the_browser_address_from_a_trusted_proxy(server, capl
     with caplog.at_level(logging.INFO, logger="cardiotic_server"):
         c.call("GET", "/api/health", headers={"X-Forwarded-For": "10.20.30.40"})  # the test client connects from 127.0.0.1, a trusted proxy
     assert any(r.getMessage().startswith("10.20.30.40 ") and "/api/health" in r.getMessage() for r in caplog.records)
+
+
+# ------------------------------------------------------------------ connection limits (teammate review, Dec 2026)
+def test_stalled_connection_is_closed_and_connection_cap_answers_503(tmp_path, engine, monkeypatch):
+    import socket as _s
+    import threading as _t
+    import cardiotic_server.app as appmod
+    monkeypatch.setattr(appmod, "SOCKET_TIMEOUT", 1.0)
+    monkeypatch.setattr(appmod, "MAX_CONNECTIONS", 2)
+    httpd, store, _ = appmod.make_app(tmp_path / "c.db", None, engine, "127.0.0.1", 0, start_worker=False)
+    _t.Thread(target=httpd.serve_forever, daemon=True).start()
+    port = httpd.server_address[1]
+    try:
+        stalled = [_s.create_connection(("127.0.0.1", port)) for _ in range(2)]  # two half-sent requests fill the cap
+        for c in stalled:
+            c.sendall(b"GET /api/health HTTP/1.1\r\nHost: x\r\n")  # never finished
+        time.sleep(0.3)
+        third = _s.create_connection(("127.0.0.1", port), timeout=5)
+        third.sendall(b"GET /api/health HTTP/1.1\r\nHost: x\r\n\r\n")
+        assert b"503" in third.recv(200).split(b"\r\n")[0]  # over the cap: refused at once, no new thread
+        third.close()
+        for c in stalled:  # the server gives up on stalled clients after the socket timeout ...
+            c.settimeout(5)
+            assert c.recv(100) == b""
+        ok = _s.create_connection(("127.0.0.1", port), timeout=5)  # ... which frees the slots again
+        ok.sendall(b"GET /api/health HTTP/1.1\r\nHost: x\r\nConnection: close\r\n\r\n")
+        assert b"200" in ok.recv(200).split(b"\r\n")[0]
+        ok.close()
+    finally:
+        httpd.shutdown()
+        httpd.server_close()
+
+
+def test_monitor_endpoint_checks_the_token_before_reading_the_body(server):
+    import socket as _s
+    port = int(server.base.rsplit(":", 1)[1])
+    c = _s.create_connection(("127.0.0.1", port), timeout=5)
+    # announces 4 MB but sends none of it: an unknown token must be refused without waiting for the body
+    c.sendall(b"POST /api/live/ingest HTTP/1.1\r\nHost: x\r\nX-Device-Token: nope\r\nContent-Type: application/json\r\nContent-Length: 4000000\r\n\r\n")
+    assert b"401" in c.recv(300).split(b"\r\n")[0]
+    c.close()

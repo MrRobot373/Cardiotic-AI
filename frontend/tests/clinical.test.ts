@@ -91,3 +91,12 @@ describe("times", () => {
     setDisplayZone(null);
   });
 });
+
+describe("sign-in redirect", () => {
+  it("follows only paths inside the app", async () => {
+    const { safeNext } = await import("@/lib/utils");
+    expect(safeNext("/ecg/E000001")).toBe("/ecg/E000001");
+    expect(safeNext(null)).toBe("/");
+    for (const bad of ["//evil.example", "https://evil.example", "/\\evil.example", "evil", "/\u0000x", "javascript:alert(1)"]) expect(safeNext(bad)).toBe("/");
+  });
+});

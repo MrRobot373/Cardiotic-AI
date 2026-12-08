@@ -1,3 +1,4 @@
+import { safeNext } from "@/lib/utils";
 import { KeyRound, Lock, ShieldCheck, User } from "lucide-react";
 import { useEffect, useState, type FormEvent } from "react";
 import { useNavigate, useSearchParams } from "react-router";
@@ -13,7 +14,7 @@ export function LoginPage() {
   const [code, setCode] = useState("");
   const navigate = useNavigate();
   const [params] = useSearchParams();
-  const next = params.get("next") || "/";
+  const next = safeNext(params.get("next"));
   const [username, setUsername] = useState(serverMode ? "" : DEMO_USERS[0].username);
   const [busy, setBusy] = useState(false);
   const [password, setPassword] = useState("");

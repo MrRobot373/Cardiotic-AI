@@ -1,6 +1,6 @@
 import { ArrowLeft, FileDown, Printer } from "lucide-react";
 import { serverMode } from "@/lib/server";
-import { Link, useParams } from "react-router";
+import { Link, Navigate, useLocation, useParams } from "react-router";
 import { useDemo } from "@/app/demo-store";
 
 import { CardioticMark } from "@/components/layout/BrandMark";
@@ -17,10 +17,13 @@ const f = (v: number | null | undefined) => (v === null || v === undefined ? "â€
 /** Printable report â€” what the HIS receives as PDF (with HL7 ORU / FHIR DiagnosticReport alongside). */
 export default function ReportPage() {
   const { id } = useParams();
-  const { site } = useDemo();
+  const { site, user, ready } = useDemo();
+  const location = useLocation();
   const { items, catalog } = useWorkItems();
   const { data: detail, signals } = useEcgSignals(id);
   const item = items.find((x) => x.ecg.id === id);
+  // the report sits outside the app frame (for printing); it still needs a signed-in person (the server also refuses its data without one)
+  if (ready && !user) return <Navigate to={`/login?next=${encodeURIComponent(location.pathname)}`} replace />;
   if (!item || !detail || !signals || !catalog) return <div className="mx-auto max-w-[900px] p-6"><Skeleton className="h-[900px]" /></div>;
   const rv = item.review;
   const r = detail.analysis.result;

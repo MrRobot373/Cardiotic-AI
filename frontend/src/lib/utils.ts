@@ -90,3 +90,9 @@ export function greeting(d = new Date()) {
   const h = d.getHours();
   return h < 12 ? "Good morning" : h < 18 ? "Good afternoon" : "Good evening";
 }
+
+/** Where to go after sign-in: only a path inside this app ("/…"), never another site ("//evil.example", "https://…", "/\\evil"). */
+export function safeNext(raw: string | null | undefined): string {
+  const v = (raw ?? "").trim();
+  return v.startsWith("/") && !v.startsWith("//") && !v.startsWith("/\\") && ![...v].some((ch) => ch.charCodeAt(0) < 32) ? v : "/";
+}

@@ -14,6 +14,7 @@ Patient identity and ECG data; signed reports; audit log; credentials and sessio
 |---|---|---|---|
 | **S** Credential theft or guessing | login | scrypt, lockout (5 tries, 5 min), per-address block, password policy/expiry/history, optional TOTP, SSO | No breached-password check; TOTP not mandatory by default (can be required) |
 | **S** Forged signing | sign | re-authentication, session idle timeout | See RISK R05 |
+| **S** Unauthenticated use of the standalone engine `/v1` (equipment-maker option) | engine service | bearer token (`CARDIOTIC_ENGINE_TOKEN`) on every route but health; refuses to listen beyond loopback without one; 60 s socket timeout | TLS must be in front; the hospital product does not run this service |
 | **S** Rogue DICOM/HL7 sender | ports | address and AE-title allow-lists, optional mutual TLS, audit of refusals | Allow-lists empty by default (the hospital must set them); AE titles are not authentication |
 | **S** Forged OIDC token | SSO | PKCE, RS256 signature, issuer/audience/nonce/expiry checked, forged-token tests | Depends on the provider's key rotation handling (JWKS refresh) |
 | **T** Altered records or audit | database | keyed hash chain, anchors, role separation | Key beside the DB by default; anchors manual; DB admin can still alter ECG data itself (only the log is protected) |
@@ -22,7 +23,7 @@ Patient identity and ECG data; signed reports; audit log; credentials and sessio
 | **R** Repudiation | all actions | audit of sign-in, changes, views, exports, setting changes; per-person accounts | Shared accounts are a policy matter |
 | **I** Data exposure | API, logs, e-mail | roles, TLS (proxy), HttpOnly SameSite cookies, CSP, no data in logs, e-mail without identifiers, error messages without internals | TLS is outside the container (hospital proxy); database not encrypted at rest by the product (hospital disk encryption); no field-level encryption |
 | **I** Cross-site request / script | web app | CSRF header, strict CSP with hash for the one inline script, X-Frame-Options, no third-party scripts | — |
-| **D** Resource exhaustion | upload, API | request size limits, drained bodies, bounded memory in rate-limit tables, chunked long analysis | One process; a flood from an allowed address can still slow readers (no global rate limit); load test numbers in the runbook |
+| **D** Resource exhaustion | upload, API | request size limits (bodies read only after authentication; the monitor endpoint checks its device token first), drained bodies, 60 s socket timeout (slow-loris), at most 128 simultaneous connections (then 503), nginx buffering in front, bounded rate-limit tables, chunked long analysis | One process; standard-library HTTP server (an ASGI server is the scaling step); a flood from an allowed address can still slow readers |
 | **D** Ransomware / disk full | host | backups, restore drill, non-root, read-only root | Offline/immutable backups are the hospital's |
 | **E** Privilege escalation | roles | per-route checks; admin cannot alter reviews; erase/export admin-only | Admin is powerful (users, thresholds, erase): consider two-person approval for erase ([OWNER]) |
 | **E** Container escape | deployment | non-root, read-only, no extra capabilities (compose) | Host hardening is the hospital's |

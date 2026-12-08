@@ -59,6 +59,8 @@ and is for illustration only.
 pip install ./ml ./engine           # core signal processing + engine; no research extras
 cardiotic-engine verify             # check model files against the manifest
 cardiotic-engine serve --port 8710  # HTTP service on 127.0.0.1
+# on the network: CARDIOTIC_ENGINE_TOKEN=<long random string> cardiotic-engine serve --host 0.0.0.0   (clients send Authorization: Bearer <token>;
+# without a token it refuses to start, exit code 7; put TLS in front)
 cardiotic-engine analyze request.json --kind ecg12
 ```
 

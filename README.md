@@ -57,11 +57,22 @@ Everything below needs a real hospital, real equipment or an agency, not more co
 | AI limits, measured: atrial flutter and long QT stay weak (a flutter detector was tried and did not clear its pre-declared bar); women's MI AUC 0.92 vs men's 0.95; the 12-lead signal-quality model flags clean limb leads; QRS, QT and QTc are not reported from 3 × 4 printouts | ml/reports/RESULTS.md §7.6, §2.1, §9, §11 |
 | Silent-mode study of Live Assist before flags are shown to clinicians (site default: silent) | docs/PRODUCT_PLAN.md |
 
-## Planned stack
+## Stack (as built)
 
-Python (FastAPI, NumPy/SciPy, NeuroKit2, PyTorch for training, ONNX Runtime for inference) ·
-React + Vite + Tailwind + Radix · PostgreSQL (+ TimescaleDB) · object storage (MinIO) ·
-HL7 v2 / FHIR / DICOM integration · on-prem first (Docker Compose).
+| Part | Technology | Why |
+|---|---|---|
+| AI engine | Python 3.13, NumPy/SciPy, **ONNX Runtime** (CPU) | small, deterministic, no GPU needed; models verified by SHA-256 at start |
+| Server | Python standard-library HTTP server (`server/`), one process, behind **nginx** (TLS, buffering, timeouts) | no web framework to patch; socket timeouts and a connection cap built in; load-tested (docs/OPERATIONS_RUNBOOK.md) |
+| Database | **SQLite** (WAL, full sync), one file on a Docker volume; schema migrations; keyed hash-chained audit log | right for one hospital server; backups with `deploy/backup_docker.sh` |
+| Authentication | scrypt passwords, server-side sessions (HttpOnly, Secure, SameSite=Strict), lockout, TOTP, LDAP/AD, OpenID Connect, roles checked on every API route | |
+| Web app | React 18, TypeScript, Vite, Tailwind, Radix | runs against the server, or offline on sample data for demonstrations |
+| Integration | HL7 v2.5.1 over MLLP (TLS optional), FHIR R4, DICOM C-STORE, watched folders | |
+| Packaging | One Docker image (Python 3.13 and Node 22 pinned by digest, hashed lock file), docker compose, SBOM | |
+| Training (research only) | PyTorch | not shipped |
+
+The original plan (`docs/PRODUCT_PLAN.md`) named FastAPI, PostgreSQL/TimescaleDB and MinIO; they were not needed for a single-server
+product. Moving to PostgreSQL and an ASGI server is the scaling step for multi-site or very large installations (`docs/05_OWNER_TODO.md`).
+**Note:** the `main` branch still holds only the early static web demo (no server, no database, demo sign-in); the product is on `claude/ml-foundation`.
 
 ## Intended-use caution
 

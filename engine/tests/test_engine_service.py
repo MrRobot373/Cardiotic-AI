@@ -116,3 +116,32 @@ def test_offered_modes_carry_their_measured_results():
         assert m["val"]["sensitivity"] > 0.9 and m["test"]["af_windows"] > 1000, name
     assert ops["screening"]["test"]["sensitivity"] > ops["balanced"]["test"]["sensitivity"]
     assert ops["screening"]["test"]["false_af_windows"] > ops["balanced"]["test"]["false_af_windows"]  # the cost is shown, not hidden
+
+
+# ------------------------------------------------------------------ access token and network binding (teammate review, Dec 2026)
+def test_token_protects_every_route_but_health(monkeypatch, ecg):
+    monkeypatch.setenv("CARDIOTIC_ENGINE_TOKEN", "a-long-shared-secret")
+    httpd = srv.serve("127.0.0.1", 0, Engine())
+    threading.Thread(target=httpd.serve_forever, daemon=True).start()
+    b = f"http://127.0.0.1:{httpd.server_address[1]}"
+    try:
+        assert call(b, "GET", "/v1/health")[0] == 200
+        assert call(b, "GET", "/v1/models")[0] == 401
+        assert call(b, "POST", "/v1/file", w.dicom_file(ecg, 500))[0] == 401
+        assert call(b, "GET", "/v1/models", headers={"Authorization": "Bearer wrong"})[0] == 401
+        assert call(b, "GET", "/v1/models", headers={"Authorization": "Bearer a-long-shared-secret"})[0] == 200
+        assert call(b, "POST", "/v1/file", w.dicom_file(ecg, 500), {"Authorization": "Bearer a-long-shared-secret"})[0] == 200
+    finally:
+        httpd.shutdown()
+        httpd.server_close()
+
+
+def test_listening_on_the_network_needs_a_token(monkeypatch):
+    monkeypatch.delenv("CARDIOTIC_ENGINE_TOKEN", raising=False)
+    with pytest.raises(srv.OpenBindingRefused):
+        srv.serve("0.0.0.0", 0, engine=object())
+    h = srv.serve("0.0.0.0", 0, Engine(), allow_open=True)  # explicitly allowed (isolated network)
+    h.server_close()
+    monkeypatch.setenv("CARDIOTIC_ENGINE_TOKEN", "x" * 32)
+    h = srv.serve("0.0.0.0", 0, Engine())
+    h.server_close()

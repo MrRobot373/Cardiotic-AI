@@ -30,6 +30,8 @@ log = logging.getLogger("cardiotic_server")
 MAX_JSON = 1 << 20
 MAX_UPLOAD = int(os.environ.get("CARDIOTIC_MAX_UPLOAD", str(256 * 1024 * 1024)))
 COOKIE = "cardiotic_session"
+SOCKET_TIMEOUT = float(os.environ.get("CARDIOTIC_SOCKET_TIMEOUT", "60"))  # a stalled or idle connection is closed after this many seconds
+MAX_CONNECTIONS = int(os.environ.get("CARDIOTIC_MAX_CONNECTIONS", "128"))  # more at once get "503 busy" instead of another thread
 SECURE = os.environ.get("CARDIOTIC_COOKIE_SECURE") == "1"
 CSP = "default-src 'self'; img-src 'self' data:; style-src 'self' 'unsafe-inline'; frame-ancestors 'none'; base-uri 'self'; form-action 'self'"
 
@@ -40,6 +42,37 @@ def _csp_for_page(html: bytes) -> str:
     for m in re.finditer(rb"<script(?![^>]*\bsrc=)[^>]*>(.*?)</script>", html, flags=re.S):
         hashes.append("'sha256-" + base64.b64encode(hashlib.sha256(m.group(1)).digest()).decode() + "'")
     return CSP + ("; script-src 'self' " + " ".join(hashes) if hashes else "")
+
+
+class BoundedThreadingHTTPServer(ThreadingHTTPServer):
+    """One thread per connection, but never more than MAX_CONNECTIONS at once: beyond that a connection gets an immediate
+    503 and is closed, so a flood of connections cannot exhaust threads or memory."""
+
+    def __init__(self, *a, max_connections: int | None = None, **k):
+        import threading as _t
+        super().__init__(*a, **k)
+        self._slots = _t.BoundedSemaphore(max_connections or MAX_CONNECTIONS)
+
+    def process_request(self, request, client_address):
+        if not self._slots.acquire(blocking=False):
+            try:
+                request.sendall(b"HTTP/1.1 503 Service Unavailable\r\nContent-Type: application/json\r\nContent-Length: 34\r\nConnection: close\r\nRetry-After: 5\r\n\r\n"
+                                b'{"error": "server busy, try again"}')
+            except OSError:
+                pass
+            self.shutdown_request(request)
+            return
+        try:
+            super().process_request(request, client_address)
+        except Exception:
+            self._slots.release()
+            raise
+
+    def process_request_thread(self, request, client_address):
+        try:
+            super().process_request_thread(request, client_address)
+        finally:
+            self._slots.release()
 
 
 class HttpError(Exception):
@@ -72,6 +105,7 @@ def make_app(db_path: str | Path, static_dir: str | Path | None = None, engine: 
     class Handler(BaseHTTPRequestHandler):
         server_version = "cardiotic-server"
         protocol_version = "HTTP/1.1"
+        timeout = SOCKET_TIMEOUT  # slow-loris protection: reads and idle keep-alive connections time out
 
         # ------------------------------------------------------------ plumbing
         def log_message(self, fmt, *args):  # request lines only: no bodies, no patient data
@@ -241,6 +275,8 @@ def make_app(db_path: str | Path, static_dir: str | Path | None = None, engine: 
                     return self._json(200, res)
                 return self._json(200, res, [("Set-Cookie", self._cookie(res["token"]))])
             if method == "POST" and path == "/live/ingest":  # monitor gateways: a device token, not a user session
+                if not store.live.known_token(self.headers.get("X-Device-Token", "")):
+                    raise HttpError(401, "unknown device token")  # checked before anything is read from the body
                 body = self._body(4 * 1024 * 1024)
                 try:
                     payload = json.loads(body or b"{}")
@@ -688,7 +724,7 @@ def make_app(db_path: str | Path, static_dir: str | Path | None = None, engine: 
                 return self._json(200, {"ok": True})
             raise HttpError(405, "method not allowed")
 
-    httpd = ThreadingHTTPServer((host, port), Handler)
+    httpd = BoundedThreadingHTTPServer((host, port), Handler)
     httpd.daemon_threads = True
     if start_worker:
         worker.start()

@@ -14,4 +14,6 @@ USER engine
 EXPOSE 8710
 # Model integrity is checked at start-up; a changed model file stops the service.
 HEALTHCHECK --interval=30s --timeout=5s CMD python -c "import urllib.request; urllib.request.urlopen('http://127.0.0.1:8710/v1/health')"
+# Listening on the container network needs an access token: docker run -e CARDIOTIC_ENGINE_TOKEN=<long random string> ...
+# (clients send "Authorization: Bearer <token>"; put TLS in front). Without one the service refuses to start (exit code 7).
 CMD ["cardiotic-engine", "serve", "--host", "0.0.0.0", "--port", "8710"]

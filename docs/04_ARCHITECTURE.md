@@ -161,6 +161,8 @@ rules in `01_FEATURES_AND_LOGIC.md` §3.8 → advisory flags → acknowledged by
 | `CARDIOTIC_ENGINE_MODELS`, `_THREADS`, `_MAX_BODY` | engine model folder, threads, standalone API body limit |
 | `CARDIOTIC_AUDIT_KEY` / `CARDIOTIC_AUDIT_KEY_FILE` | key for the audit chain (default: `<database>.audit.key`, created on first start) |
 | `CARDIOTIC_LOGIN_IP_LIMIT`, `CARDIOTIC_TRUSTED_PROXIES` | failed sign-ins per address before a block; proxies whose `X-Forwarded-For` is believed |
+| `CARDIOTIC_SOCKET_TIMEOUT`, `CARDIOTIC_MAX_CONNECTIONS` | seconds before a stalled or idle connection is closed (60); simultaneous connections before "503 busy" (128) |
+| `CARDIOTIC_ENGINE_TOKEN` | standalone engine service only: bearer token required on every route but `/v1/health`; needed to listen beyond loopback |
 | `CARDIOTIC_CATALOG_FULL`, `CARDIOTIC_CATALOG_DAYS` | archive size up to which the worklist loads everything; days of signed recordings loaded beyond it |
 
 ## 7. Testing and quality

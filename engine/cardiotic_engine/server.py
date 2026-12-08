@@ -23,6 +23,16 @@ import numpy as np
 from cardiotic_engine.api import Engine, InputError
 
 MAX_BODY = int(os.environ.get("CARDIOTIC_ENGINE_MAX_BODY", str(256 * 1024 * 1024)))  # a 24 h Holter at 250 Hz fits
+SOCKET_TIMEOUT = 60.0
+
+
+def _token() -> str:
+    """CARDIOTIC_ENGINE_TOKEN: when set, every route except /v1/health needs `Authorization: Bearer <token>`."""
+    return os.environ.get("CARDIOTIC_ENGINE_TOKEN", "")
+
+
+class OpenBindingRefused(RuntimeError):
+    """Listening on the network without an access token is refused unless explicitly allowed."""
 log = logging.getLogger("cardiotic_engine")
 
 
@@ -37,6 +47,15 @@ def _json_default(o):
 def make_handler(engine: Engine):
     class Handler(BaseHTTPRequestHandler):
         server_version = "cardiotic-engine"
+        timeout = SOCKET_TIMEOUT  # stalled or idle connections are closed
+
+        def _authorised(self) -> bool:
+            import hmac
+            tok = _token()
+            if not tok or self.path == "/v1/health":
+                return True
+            got = self.headers.get("Authorization", "")
+            return got.startswith("Bearer ") and hmac.compare_digest(got[7:].strip().encode(), tok.encode())
 
         def _send(self, code: int, payload: dict) -> None:
             body = json.dumps(payload, default=_json_default).encode()
@@ -50,6 +69,9 @@ def make_handler(engine: Engine):
             log.info("%s %s", self.address_string(), fmt % args)
 
         def do_GET(self):
+            if not self._authorised():
+                self._send(401, {"error": "a valid Authorization: Bearer token is required"})
+                return
             if self.path == "/v1/health":
                 self._send(200, {"status": "ok", "models_verified": True})
             elif self.path == "/v1/models":
@@ -58,6 +80,10 @@ def make_handler(engine: Engine):
                 self._send(404, {"error": "not found"})
 
         def do_POST(self):
+            if not self._authorised():
+                self.close_connection = True  # the body is not read
+                self._send(401, {"error": "a valid Authorization: Bearer token is required"})
+                return
             if self.path not in ("/v1/ecg12", "/v1/rhythm", "/v1/file"):
                 self._send(404, {"error": "not found"})
                 return
@@ -98,7 +124,17 @@ def make_handler(engine: Engine):
     return Handler
 
 
-def serve(host: str = "127.0.0.1", port: int = 8710, engine: Engine | None = None) -> ThreadingHTTPServer:
+def serve(host: str = "127.0.0.1", port: int = 8710, engine: Engine | None = None, allow_open: bool = False) -> ThreadingHTTPServer:
+    """Listening beyond this machine (any address but loopback) needs CARDIOTIC_ENGINE_TOKEN, or allow_open=True
+    (--allow-unauthenticated) for a network that is already isolated. TLS belongs in front (reverse proxy)."""
+    import ipaddress
+    try:
+        loopback = ipaddress.ip_address(host).is_loopback
+    except ValueError:
+        loopback = host == "localhost"
+    if not loopback and not _token() and not allow_open:
+        raise OpenBindingRefused(f"refusing to listen on {host} without an access token: set CARDIOTIC_ENGINE_TOKEN "
+                                 "(clients send Authorization: Bearer <token>), or pass --allow-unauthenticated on an isolated network")
     engine = engine or Engine()
     httpd = ThreadingHTTPServer((host, port), make_handler(engine))
     log.info("cardiotic-engine listening on %s:%d", host, port)

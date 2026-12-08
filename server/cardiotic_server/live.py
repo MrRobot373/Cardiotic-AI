@@ -123,6 +123,10 @@ class LiveHub(threading.Thread):
         return self.site_silent() if bed.cfg.get("silent") is None else bool(bed.cfg["silent"])
 
     # ------------------------------------------------------------ ingest
+    def known_token(self, token: str) -> bool:
+        th = _token_hash(token or "")
+        return bool(token) and any(secrets.compare_digest(b.cfg["token_sha256"], th) for b in self.beds.values())
+
     def ingest(self, token: str, payload: dict) -> dict:
         th = _token_hash(token or "")
         bed = next((b for b in self.beds.values() if secrets.compare_digest(b.cfg["token_sha256"], th)), None)

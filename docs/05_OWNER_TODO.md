@@ -81,7 +81,7 @@ Legend: **[BLOCKER]** nothing can ship to a patient without it · **[PILOT]** ne
 | E8 | **Second patient-identity check** (barcode / order match) | it is a clinical-safety design decision | clinical lead + usability test |
 | E9 | **Push alert for failed HIS delivery; SMS/paging for critical results** | needs the hospital's gateway | hospital IT details |
 | E10 | **Cryptographic signature on site-threshold files and on releases; build provenance** | needs a signing key and process owned by the company | key management decision |
-| E11 | **Database encryption at rest / PostgreSQL and high availability** | the hospital's disk encryption covers the first case; scale is not yet needed (load test: fine to thousands of recordings) | a decision when a customer needs it |
+| E11 | **Database encryption at rest / PostgreSQL, an ASGI server (e.g. Uvicorn) and high availability** | the hospital's disk encryption covers the first case; scale is not yet needed (load test: fine to thousands of recordings) | a decision when a customer needs it |
 | E12 | **Pediatric support** | different models and reference ranges | data + decision to extend the intended use |
 | E13 | **Release management** | every component is version 0.1.0; no changelog or release notes process | agree numbering with the quality lead, then a one-hour job |
 | E14 | **Formal SOUP assessment, design document, anomaly/change procedures** | quality-system documents owned by the regulatory lead | Section 3 |

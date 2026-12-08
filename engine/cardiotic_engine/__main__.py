@@ -15,6 +15,7 @@ def main(argv: list[str] | None = None) -> int:
     s = sub.add_parser("serve", help="run the HTTP service")
     s.add_argument("--host", default="127.0.0.1")
     s.add_argument("--port", type=int, default=8710)
+    s.add_argument("--allow-unauthenticated", action="store_true", help="listen on the network without CARDIOTIC_ENGINE_TOKEN (isolated networks only)")
     a = sub.add_parser("analyze", help="analyse one request file (same JSON as the HTTP API)")
     a.add_argument("file")
     a.add_argument("--kind", choices=["ecg12", "rhythm"], default="ecg12")
@@ -43,7 +44,13 @@ def main(argv: list[str] | None = None) -> int:
         from cardiotic_engine.server import _json_default, serve
 
         if args.cmd == "serve":
-            serve(args.host, args.port, Engine(site_config=args.site_config)).serve_forever()
+            from cardiotic_engine.server import OpenBindingRefused
+            try:
+                httpd = serve(args.host, args.port, Engine(site_config=args.site_config), allow_open=args.allow_unauthenticated)
+            except OpenBindingRefused as e:
+                print(f"error: {e}", file=sys.stderr)
+                return 7
+            httpd.serve_forever()
             return 0
         if args.cmd == "site-config":
             from cardiotic_engine import siteconfig
