@@ -2,7 +2,7 @@
 
 from __future__ import annotations
 
-import copy
+import os
 import time
 from collections.abc import Callable
 from dataclasses import dataclass, field
@@ -60,10 +60,31 @@ def _loader(tensors: tuple[torch.Tensor, ...], batch: int, shuffle: bool) -> Dat
     return DataLoader(TensorDataset(*tensors), batch_size=batch, shuffle=shuffle)
 
 
+def device() -> torch.device:
+    """Where training and evaluation run: CUDA when a GPU is present (Kaggle, a lab server), else the CPU.
+    CARDIOTIC_DEVICE=cpu forces the CPU (e.g. to reproduce a CPU result exactly)."""
+    want = os.environ.get("CARDIOTIC_DEVICE", "auto").lower()
+    if want == "cpu" or not torch.cuda.is_available():
+        return torch.device("cpu")
+    torch.backends.cudnn.benchmark = True
+    return torch.device("cuda")
+
+
+def cpu_state(model: nn.Module) -> dict:
+    """A copy of the weights on the CPU: what is saved and exported must load on machines without a GPU."""
+    return {k: v.detach().to("cpu").clone() for k, v in model.state_dict().items()}
+
+
 @torch.no_grad()
 def predict_logits(model: nn.Module, inputs: tuple[torch.Tensor, ...], batch: int = 1024) -> np.ndarray:
     model.eval()
-    return torch.cat([model(*chunk) for chunk in _loader(inputs, batch, shuffle=False)]).numpy()
+    dev = device()
+    home = next(model.parameters()).device
+    model.to(dev)
+    try:
+        return torch.cat([model(*(t.to(dev) for t in chunk)).cpu() for chunk in _loader(inputs, batch, shuffle=False)]).numpy()
+    finally:
+        model.to(home)
 
 
 def predict(model: nn.Module, inputs: tuple[torch.Tensor, ...], batch: int = 1024) -> np.ndarray:
@@ -75,9 +96,11 @@ def train(model: nn.Module, train_inputs: tuple[torch.Tensor, ...], y_train: tor
           cfg: TrainConfig) -> tuple[nn.Module, dict]:
     """Train; keep the epoch with the best validation macro-F1 (validation = held-out patients)."""
     set_seed(cfg.seed)
+    dev = device()
+    model.to(dev)
     opt = torch.optim.AdamW(model.parameters(), lr=cfg.lr, weight_decay=cfg.weight_decay)
     sched = torch.optim.lr_scheduler.CosineAnnealingLR(opt, T_max=cfg.epochs)
-    w = torch.tensor(cfg.class_weights, dtype=torch.float32) if cfg.class_weights else None
+    w = torch.tensor(cfg.class_weights, dtype=torch.float32, device=dev) if cfg.class_weights else None
     loss_fn = nn.CrossEntropyLoss(weight=w, label_smoothing=cfg.label_smoothing)
     best, best_f1, history = None, -1.0, []
     for epoch in range(cfg.epochs):
@@ -85,8 +108,9 @@ def train(model: nn.Module, train_inputs: tuple[torch.Tensor, ...], y_train: tor
         t0, total, n = time.time(), 0.0, 0
         for *xb, yb in _loader((*train_inputs, y_train), cfg.batch_size, shuffle=True):
             opt.zero_grad()
-            if cfg.augment:
+            if cfg.augment:  # on the CPU, before the batch moves: the same random numbers on any machine
                 xb = cfg.augment(*xb)
+            xb, yb = [t.to(dev, non_blocking=True) for t in xb], yb.to(dev, non_blocking=True)
             loss = loss_fn(model(*xb), yb)
             loss.backward()
             opt.step()
@@ -100,6 +124,7 @@ def train(model: nn.Module, train_inputs: tuple[torch.Tensor, ...], y_train: tor
         print(msg, flush=True)
         cfg.log.append(msg)
         if rep["macro_f1"] > best_f1:
-            best_f1, best = rep["macro_f1"], copy.deepcopy(model.state_dict())
+            best_f1, best = rep["macro_f1"], cpu_state(model)
+    model.to("cpu")
     model.load_state_dict(best)
-    return model, {"history": history, "best_val_macro_f1": best_f1}
+    return model, {"history": history, "best_val_macro_f1": best_f1, "device": str(dev)}

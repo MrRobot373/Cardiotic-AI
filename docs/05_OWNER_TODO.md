@@ -46,7 +46,7 @@ Legend: **[BLOCKER]** nothing can ship to a patient without it · **[PILOT]** ne
 
 ## 5. Data and licences
 
-- [ ] **[BLOCKER for shipping those models] CinC 2017 (PhysioNet challenge) licence.** The signal-quality and rhythm models were trained with it. Confirm commercial use is allowed, or retrain without it. Record every dataset's licence and attribution in a register (`docs/regulatory/MODEL_CARDS.md` lists them; training-data provenance is a regulatory requirement).
+- [ ] **CinC 2017 (PhysioNet challenge) licence — largely resolved (checked 8 Dec 2026).** The data files are published under the **Open Data Commons Attribution License v1.0** (physionet.org/content/challenge-2017/1.0.0: commercial use allowed with attribution; the CC BY 3.0 on that page covers the papers). Have your lawyer confirm in one line, and keep the attribution in the product documentation. Record every dataset's licence and attribution in a register (`docs/regulatory/MODEL_CARDS.md` lists them; training-data provenance is a regulatory requirement).
 - [ ] **Indian and US ECG data.** Needed for training improvements and for the evidence. Options: partner hospitals, a contract research organisation, licensed datasets. *Why:* the models know only German (PTB-XL) and Chinese (Chapman/Ningbo) 12-lead data and 1980s–90s Holter data; weaker statements (anterior MI 8.6%, long QT 18%, flutter) cannot be improved without more labelled cases.
 - [ ] **Verified flutter / long-QT / AV-block data** (e.g. CODE-15%, MIMIC-IV-ECG; check each licence).
 - [ ] The CSE database licence (Section 3).
